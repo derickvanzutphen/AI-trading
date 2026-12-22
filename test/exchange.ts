@@ -64,6 +64,14 @@ export class Exchange {
       const closes = newYorkTime(newYork(this.now).day, "16:00");
       return ok({ is_open: this.open, next_close: new Date(closes).toISOString() });
     }
+    if (path === "/v2/calendar") {
+      const days = [];
+      for (let t = Date.parse(ask("start")); t <= Date.parse(ask("end")); t += DAY) {
+        const date = new Date(t);
+        if (date.getUTCDay() % 6) days.push({ date: date.toISOString().slice(0, 10), open: "09:30", close: "16:00" });
+      }
+      return ok(days);
+    }
     if (path === "/v2/positions") {
       return ok([...this.units].map(([symbol, u]) => {
         const value = u * this.#price(symbol, this.now);

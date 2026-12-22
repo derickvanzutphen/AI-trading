@@ -216,6 +216,13 @@ export class Alpaca {
     return { open: c.is_open, closes: Date.parse(c.next_close) };
   }
 
+  /** New York closing time of each trading day. Half days close at 13:00. */
+  async closings(start: string, end: string): Promise<Map<string, string>> {
+    const days = await this.#call<{ date: string; close: string }[]>(
+      `${PAPER}/v2/calendar?start=${start}&end=${end}`);
+    return new Map(days.map((d) => [d.date, d.close]));
+  }
+
   async account(): Promise<Account> {
     const a = await this.#call<{ equity: string; non_marginable_buying_power: string }>(
       `${PAPER}/v2/account`);

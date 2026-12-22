@@ -223,10 +223,15 @@ export class Desk {
     const { day, time } = newYork(now);
     let state = this.#store.get<DayState>("day");
     if (state?.day !== day) {
-      const history = await this.#alpaca.halfHours(signals, utcDay(now - 45 * DAY), day, "sip");
+      const start = utcDay(now - 45 * DAY);
+      const [history, closings] = await Promise.all([
+        this.#alpaca.halfHours(signals, start, day, "sip"), this.#alpaca.closings(start, day),
+      ]);
       const markets: DayState["markets"] = {};
       for (const signal of signals) {
-        const setup = prepare(history.get(signal)!.filter((b) => b.day < day), rules);
+        // On a half day, trading after the early close doesn't count.
+        const past = history.get(signal)!.filter((b) => b.day < day && b.mark <= (closings.get(b.day) ?? ""));
+        const setup = prepare(past, rules);
         if (!setup) throw new Error(`not enough price history to day trade ${signal}`);
         markets[signal] = { setup, side: 0 };
       }
@@ -247,7 +252,11 @@ export class Desk {
     ]);
     for (const signal of signals) {
       const today = bars.get(signal)!.filter((b) => b.day === day && b.mark <= mark);
-      if (today.at(-1)?.mark !== mark) throw new Error(`the ${mark} bar for ${signal} isn't out yet`);
+      if (today.at(-1)?.mark !== mark) {
+        // It often takes a few seconds. Only a longer wait is worth a warning.
+        if (Number(time.slice(3)) % 30 < 3) return false;
+        throw new Error(`the ${mark} bar for ${signal} isn't out yet`);
+      }
       const trade = trades.get(signal);
       if (!trade || now - trade.at > STALE) throw new Error(`no fresh price for ${signal}`);
       const market = state.markets[signal]!;
