@@ -7,7 +7,7 @@ import { type Bar, dayVwap, decide, groupByDay, noise, type Side } from "./intra
 import { std } from "./stats.ts";
 
 export interface DayMarket {
-  /** Where the signal comes from. A coin is written as a pair, such as BTC/USD. */
+  /** The fund that is watched for a signal. */
   signal: string;
   /** The funds that gain when it rises and when it falls. */
   up: string;

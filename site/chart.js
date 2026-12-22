@@ -128,9 +128,10 @@ export function pairedBars(box, { groups, series, format }) {
   // Room for the numbers at both ends of the longest bars.
   const span = (high - low) * (low < 0 ? 1.5 : 1.22);
   const zero = low < 0 ? (-low + (high - low) * 0.25) / span : 0;
+  const legend = el("div", { class: "legend" }, ...series.map((s) =>
+    el("span", {}, el("i", { style: `background:${s.colour}` }), s.name)));
   box.replaceChildren(
-    el("div", { class: "legend" }, ...series.map((s) =>
-      el("span", {}, el("i", { style: `background:${s.colour}` }), s.name))),
+    ...(series.length > 1 ? [legend] : []),
     ...groups.map((g) => el("div", { class: "pair" }, el("span", {}, g.name),
       el("div", {}, ...g.values.map((v, i) => {
         const size = (100 * Math.abs(v)) / span;

@@ -21,8 +21,8 @@ export const config: Config = {
   run: 1,
 
   crypto: {
-    /** Share of the account this pod may use. */
-    share: 1,
+    /** Share of the account this pod may use. Set so that the day trades add no extra risk. */
+    share: 0.95,
     /** The coins whose bid-ask spread on Alpaca was under 0.12% when measured in Dec 2026. */
     pairs: ["BTC/USD", "ETH/USD", "SOL/USD"],
     lookbacks: [5, 10, 20, 30, 60, 90, 150, 250, 360],
@@ -34,11 +34,7 @@ export const config: Config = {
   day: {
     /** Sessions that tell what a normal move is. */
     noiseDays: 14,
-    markets: [
-      { signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.02 },
-      { signal: "BTC/USD", up: "BITX", down: "SBIT", leverage: 2, volatility: 0.01 },
-      { signal: "ETH/USD", up: "ETHU", down: "ETHD", leverage: 2, volatility: 0.01 },
-    ],
+    markets: [{ signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.04 }],
   },
 
   limits: {

@@ -237,7 +237,7 @@ export class Desk {
     ]);
     const state: DayState = { day, markets: {} };
     for (const market of markets) {
-      // Coins trade on when the stock market is shut, but those hours don't count.
+      // On a half day, the bars after the early close don't count.
       const past = history.get(market.signal)!.filter((b) => b.day < day && b.mark <= (closings.get(b.day) ?? ""));
       const setup = prepare(past, noiseDays, market);
       if (!setup) throw new Error(`not enough price history to day trade ${market.signal}`);
@@ -397,7 +397,10 @@ export class Desk {
           target: c.weight * this.#config.crypto.share,
         })),
       },
-      day: this.#config.day.markets.map(({ signal }) => ({ signal, side: session?.markets[signal]?.side ?? 0 })),
+      day: this.#config.day.markets.map(({ signal, up, down }) => {
+        const side = session?.markets[signal]?.side ?? 0;
+        return { signal, side, held: holdings.some((h) => h.symbol === (side === 1 ? up : down)) };
+      }),
       days: store.days(),
       today: minutes.filter((_, i) => i % 5 === 0 || i === minutes.length - 1),
       trades: store.trades(50), totals: store.tradeTotals(), events: store.events(30),

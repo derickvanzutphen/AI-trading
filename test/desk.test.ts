@@ -108,10 +108,14 @@ const session = (moves: Record<string, number>, from = Date.parse("2026-12-14T16
     return quiet * drop * (1 + (moves[symbol] ?? 0) * Math.max(0, Math.min(1, (at - from) / (4 * HOUR))));
   };
 const NASDAQ_UP = { QQQ: 0.03, TQQQ: 0.09, SQQQ: -0.09 };
-const BITCOIN_DOWN = { BTCUSD: -0.05, BITX: -0.1, SBIT: 0.1 };
+const SMALL_DOWN = { IWM: -0.03, TNA: -0.09, TZA: 0.09 };
+const TWO_MARKETS: Config = { ...config, day: { ...config.day, markets: [
+  { signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.01 },
+  { signal: "IWM", up: "TNA", down: "TZA", leverage: 3, volatility: 0.01 },
+] } };
 
 test("day trades a rise and a fall at once and is flat before the close", async () => {
-  const { exchange, open } = setUp(session({ ...NASDAQ_UP, ...BITCOIN_DOWN }));
+  const { exchange, open } = setUp(session({ ...NASDAQ_UP, ...SMALL_DOWN }), TWO_MARKETS);
   const desk = open();
   const held = new Set<string>();
   for (let i = 0; i < 24 * 60; i++) {
@@ -119,15 +123,15 @@ test("day trades a rise and a fall at once and is flat before the close", async 
     if (exchange.now > Date.parse("2026-12-14T20:56:00Z")) assert.equal(exchange.units.size, 0);
     for (const s of exchange.units.keys()) held.add(s);
   }
-  assert.deepEqual(held, new Set(["TQQQ", "SBIT"]));
+  assert.deepEqual(held, new Set(["TQQQ", "TZA"]));
   assert.equal(exchange.orders.length, 4, "each trade is opened once, never resized, and closed once");
   assert.ok(exchange.equity > 100_000);
 });
 
 test("looks again for a bar that is late, and trades the other market meanwhile", async () => {
-  const { exchange, store, open } = setUp(session({ ...NASDAQ_UP, ...BITCOIN_DOWN }));
+  const { exchange, store, open } = setUp(session({ ...NASDAQ_UP, ...SMALL_DOWN }), TWO_MARKETS);
   exchange.late.set("QQQ", 8000);
-  exchange.late.set("BTCUSD", 20 * MINUTE);
+  exchange.late.set("IWM", 20 * MINUTE);
   const bought = new Map<string, number>();
   const desk = open();
   for (let i = 0; i < 21 * 60; i++) {
@@ -136,8 +140,8 @@ test("looks again for a bar that is late, and trades the other market meanwhile"
     for (const s of exchange.units.keys()) if (!bought.has(s)) bought.set(s, (before / MINUTE) % 30);
   }
   assert.ok(bought.get("TQQQ")! < 1, "within the minute");
-  assert.ok(bought.get("SBIT")! >= 20 && bought.get("SBIT")! < 22, "as soon as the bar is out");
-  assert.ok(store.events(50).some((e) => /bar for BTC\/USD isn't out yet/.test(e.text)));
+  assert.ok(bought.get("TZA")! >= 20 && bought.get("TZA")! < 22, "as soon as the bar is out");
+  assert.ok(store.events(50).some((e) => /bar for IWM isn't out yet/.test(e.text)));
 });
 
 test("coins get the money first, a day trade gets what is idle, and nothing is ever borrowed", async () => {

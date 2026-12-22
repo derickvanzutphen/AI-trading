@@ -21,7 +21,6 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const NAMES = {
   BTC: "Bitcoin", ETH: "Ether", SOL: "Solana", QQQ: "Nasdaq-100",
   TQQQ: "Nasdaq-100, 3× up", SQQQ: "Nasdaq-100, 3× down",
-  BITX: "Bitcoin, 2× up", SBIT: "Bitcoin, 2× down", ETHU: "Ether, 2× up", ETHD: "Ether, 2× down",
 };
 const ticker = (symbol) => symbol.replace(/\/?USD$/, "");
 const nameOf = (symbol) => NAMES[ticker(symbol)] ?? ticker(symbol);
@@ -30,23 +29,24 @@ const dollars = (x) => x.toLocaleString("en-US", { style: "currency", currency: 
 // The backtest and the risk report
 
 function showEvidence(b, trials) {
-  const { desk, bitcoin, since2022: recent } = b;
+  const { desk, bitcoin, stocks, since2022: recent } = b;
   $("evidence-title").textContent =
     `${percent(desk.annual)} a year since 2019, but only ${percent(recent.desk.annual)} since 2022`;
   $("story").textContent =
     `On real prices from ${date(b.from, { month: "long", year: "numeric" })} to ${
       date(b.to, { month: "long", year: "numeric" })}, today’s rules made ${percent(desk.annual)} a year after costs. ` +
-    `Holding Bitcoin made ${percent(bitcoin.annual)}. The deepest fall was ${percent(-desk.maxDrawdown)}, against ${
-      percent(-bitcoin.maxDrawdown)} for Bitcoin.`;
+    `Holding Bitcoin made ${percent(bitcoin.annual)}, and the S&P 500 ${percent(stocks.annual)}. The deepest fall was ${
+      percent(-desk.maxDrawdown)}, against ${percent(-bitcoin.maxDrawdown)} for Bitcoin.`;
   $("doubt").textContent =
     `Most of that came from the crypto boom of 2020 and 2021. About ${percent(1 - desk.positiveMonths)} of months lost money: ` +
     "a few large wins pay for many small losses. Solana was also picked knowing that it had survived, which flatters the result.";
-  const { days, desk: ours, bitcoin: theirs } = b.curve;
+  const { days, desk: ours, bitcoin: theirs, stocks: index } = b.curve;
   lineChart($("growth"), {
     labels: days, log: true,
     lines: [
       { name: "Nightdesk", values: ours, colour: DESK, main: true },
       { name: "Bitcoin", values: theirs, colour: MARKET },
+      { name: "S&P 500", values: index, colour: "var(--quiet)" },
     ],
     tick: (v) => `$${v}`, value: (v) => `$${v.toFixed(2)}`,
     axis: (i) => date(days[i], { month: "short", year: "numeric" }), moment: (i) => date(days[i]),
@@ -55,6 +55,18 @@ function showEvidence(b, trials) {
   fillTable($("years"), ["", ...years], [
     ["Nightdesk", ...years.map((y) => signed(b.years[y].desk, 0))],
     ["Bitcoin", ...years.map((y) => signed(b.years[y].bitcoin, 0))],
+    ["S&P 500", ...years.map((y) => signed(b.years[y].stocks, 0))],
+  ]);
+
+  const [trends, ...trades] = b.pods;
+  $("pods-story").textContent =
+    `The desk has ${plural(b.pods.length, "source")} of profit, and they hardly move together. When one has a bad month, another often doesn’t. ` +
+    "Day trades only use money that the crypto trends leave idle, and they are always sold before the close.";
+  fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Moves with crypto trends"], [
+    ["Crypto trends", percent(trends.annual), percent(trends.since2022), trends.sharpe.toFixed(2), percent(-trends.maxDrawdown), ""],
+    ...trades.map((p) => [`Day trades, ${nameOf(p.name)}`, percent(p.annual), percent(p.since2022),
+      p.sharpe.toFixed(2), percent(-p.maxDrawdown), percent(p.correlation)]),
+    [el("b", {}, "The whole desk"), percent(desk.annual), percent(recent.desk.annual), desk.sharpe.toFixed(2), percent(-desk.maxDrawdown), ""],
   ]);
 
   const size = (t) => t.name.match(/\d+%/)[0];
@@ -98,8 +110,9 @@ function showEvidence(b, trials) {
       percent(day95.valueAtRisk, 1)} or more. One day in 100 loses ${percent(day99.valueAtRisk, 1)} or more.`;
   fillTable($("falls"), ["Chance within a year of a fall of", "All years", "Since 2022"],
     f.drawdowns.map((d, i) => [percent(d.depth), percent(d.chance, 1), percent(g.drawdowns[i].chance, 1)]));
-  fillTable($("stress"), ["Crash", "Nightdesk", "Bitcoin"], b.stress.map((s) => [
-    `${s.name}, ${date(s.from, { month: "short", year: "numeric" })}`, signed(s.desk, 0), signed(s.bitcoin, 0),
+  fillTable($("stress"), ["Crash", "Nightdesk", "Bitcoin", "S&P 500"], b.stress.map((s) => [
+    `${s.name}, ${date(s.from, { month: "short", year: "numeric" })}`,
+    signed(s.desk, 0), signed(s.bitcoin, 0), signed(s.stocks, 0),
   ]));
 
   const { luck } = b;
@@ -109,6 +122,39 @@ function showEvidence(b, trials) {
     `On the years since 2022 alone it is only ${percent(luck.deflatedSince2022)}, so the edge may be fading.`;
   fillTable($("trials"), ["Version", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall"],
     trials.map((t) => [t.name, percent(t.annual), percent(t.since2022), t.sharpe.toFixed(2), percent(t.drawdown)]));
+}
+
+/** Why an idea was dropped, by the first pass mark it missed. */
+const MISSED = [
+  "Lost money after costs", "Too much risk for its return", "Dies when costs double",
+  "Only works with one exact setting", "Didn’t make the whole desk better",
+  "Real spreads eat the profit", "Barely made money with the real funds",
+];
+
+function showControls(controls) {
+  const won = controls.filter((c) => c.paid > 0).map((c) => c.market);
+  $("control-story").textContent =
+    `If that is the reason, the rules should fail on markets without such big funds. They do. Of ${
+      controls.length} markets, only ${new Intl.ListFormat("en-GB").format(won)} made money after costs.`;
+  pairedBars($("controls"), {
+    series: [{ name: "After costs", colour: DESK }],
+    groups: controls.map((c) => ({ name: c.market, values: [c.paid] })),
+    format: (v) => signed(v),
+  });
+}
+
+function showIdeas({ ideas, desk: { before, after } }) {
+  const kept = ideas.filter((i) => i.used).length;
+  $("ideas-title").textContent = `${ideas.length} ideas tested to improve it, ${kept} kept`;
+  const change = (i, x) => (i.marks.length ? percent(x, 1) : `${signed(x).replace("%", "")} points`);
+  fillTable($("ideas"), ["Idea", "A year to 2022", "A year since 2023", "Sharpe ratio", "Verdict"], ideas.map((i) => [
+    i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2),
+    i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
+      : MISSED[i.marks.indexOf(false)] ?? "Made the crypto trends worse",
+  ]));
+  $("ideas-result").textContent =
+    `With the winner on board and no more risk than before, the desk made ${percent(after.early)} a year to 2022 instead of ${
+      percent(before.early)}, and ${percent(after.late)} a year since 2023 instead of ${percent(before.late)}.`;
 }
 
 // The live desk
@@ -203,11 +249,14 @@ function showHoldings({ holdings, crypto, day }) {
     return el("div", { class: "legs", role: "img", "aria-label": text, title: text },
       ...legs.map((on, i) => el("i", { class: on ? "on" : "", title: `${crypto.lookbacks[i]} days` })));
   };
+  const trade = ({ side, held }) => {
+    const move = side > 0 ? "rise" : "fall";
+    return !side ? "No position" : held ? `Betting on a ${move}` : `Sees a ${move}, but no money is free`;
+  };
   $("why").replaceChildren(
     block("Crypto trends", (crypto?.coins ?? []).map((c) => [nameOf(c.pair), squares(c)]),
       "Each square is one trend, from the last 5 days up to the last 360. A filled square is a trend the bot is riding. More filled squares mean a bigger position."),
-    block("Day trades", day.map((m) =>
-      [nameOf(m.signal), m.side ? `Betting on a ${m.side > 0 ? "rise" : "fall"}` : "No position"]),
+    block("Day trades", day.map((m) => [nameOf(m.signal), trade(m)]),
     "Checked every half hour while the US market is open. It bets on a move that is too big for the time of day, and always sells before the close."),
   );
 }
@@ -292,8 +341,10 @@ for (const id of ["all", "day"]) {
     showRace(latest);
   };
 }
-const backtest = await read("data/backtest.json");
+const [backtest, study] = await Promise.all([read("data/backtest.json"), read("data/study.json")]);
 showEvidence(backtest, backtest.trials);
+showIdeas(study);
+showControls(study.controls);
 showLimits(backtest.limits);
 await refresh();
 setInterval(() => {

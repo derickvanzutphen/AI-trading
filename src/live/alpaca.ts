@@ -154,20 +154,14 @@ export class Alpaca {
   }
 
   /**
-   * Half-hour bars in New York's regular hours, up to the day before `before`. Without it, they
-   * are the bars of today so far, which for a fund come from IEX instead of the whole market.
+   * Half-hour bars of funds in regular hours, up to the day before `before`. Without it, they are
+   * the bars of today so far, which come from IEX instead of the whole market.
    */
   async halfHours(symbols: readonly string[], start: string, before?: string): Promise<Map<string, Bar[]>> {
-    const query = { timeframe: "30Min", start, ...(before && { end: `${before}T00:00:00Z` }) };
-    const coins = symbols.filter(isCoin).join(",");
-    const funds = symbols.filter((s) => !isCoin(s)).join(",");
-    const [a, b] = await Promise.all([
-      coins ? this.#bars("/v1beta3/crypto/us/bars", { ...query, symbols: coins }) : {},
-      funds ? this.#bars("/v2/stocks/bars", {
-        ...query, symbols: funds, adjustment: "all", feed: before ? "sip" : "iex",
-      }) : {},
-    ]);
-    const bars: Record<string, RawBar[]> = { ...a, ...b };
+    const bars = await this.#bars("/v2/stocks/bars", {
+      symbols: symbols.join(","), timeframe: "30Min", start, adjustment: "all",
+      ...(before ? { feed: "sip", end: `${before}T00:00:00Z` } : { feed: "iex" }),
+    });
     return new Map(symbols.map((symbol) => [symbol, (bars[symbol] ?? []).flatMap((b) => {
       const opened = Date.parse(b.t);
       const { day, time } = newYork(opened);

@@ -15,13 +15,12 @@ import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
 import { END, simulateDesk } from "./desk.ts";
 import { type Result, simulate } from "./engine.ts";
-import { together } from "./pods.ts";
 
 const FROM = 365 * 24;
 const RECENT = "2022";
 const { bands, limits } = config;
 
-const { result: desk, pods, hourly, calendar } = await simulateDesk();
+const { desk, parts } = await simulateDesk();
 const btc = await loadHourly(["BTC"], "2018-01", END.slice(0, 7));
 const bitcoin = simulate(crypto.market(btc), crypto.hold(btc), { from: FROM, bands });
 const index = (await loadDaily(["SPY"], END)).get("SPY")!;
@@ -42,7 +41,7 @@ const since = (r: Daily, from: string): Daily => {
   const at = r.days.findIndex((d) => d >= from);
   return { days: r.days.slice(at), returns: r.returns.slice(at) };
 };
-const describe = (r: Daily, perYear = 365) => summarise(r.days, r.returns, perYear);
+const describe = (r: Daily) => summarise(r.days, r.returns, 365);
 
 const STRESS: [string, string, string][] = [
   ["Covid crash", "2020-02-20", "2020-03-23"],
@@ -68,23 +67,6 @@ const tried = trials.filter((t) => !REPEATS.test(t.name)).length + study.ideas.r
 const weekly = <T>(x: readonly T[]) => x.filter((_, i) => i % 7 === 6);
 const curve = (r: Daily) => weekly(compound(r.returns)).map((v) => Number(v.toFixed(3)));
 
-/** Each source of profit on its own, on the days that all of them share. */
-const alone: Daily[] = [together(hourly, [], [1], calendar), ...pods];
-const common = pods[0]?.days.filter((d) => d >= desk.days[0]!) ?? desk.days;
-const lined = alone.map((r) => {
-  const at = new Map(r.days.map((d, i) => [d, r.returns[i]!]));
-  return common.map((d) => at.get(d) ?? 0);
-});
-const parts = alone.map((r, k) => {
-  const perYear = k ? 252 : 365;
-  const own = since(r, desk.days[0]!);
-  return {
-    name: k ? pods[k - 1]!.name : "Crypto trends",
-    ...describe(own, perYear), since2022: describe(since(own, RECENT), perYear).annual,
-    correlations: lined.map((other) => correlation(lined[k]!, other)),
-  };
-});
-
 const best = [...desk.returns].sort((a, b) => b - a)[9]!;
 const recent = since(desk, RECENT);
 const output = {
@@ -96,7 +78,10 @@ const output = {
   since2022: {
     desk: describe(recent), bitcoin: describe(since(bitcoin, RECENT)), stocks: describe(since(spy, RECENT)),
   },
-  pods: parts,
+  pods: parts.map(({ name, result }) => ({
+    name, ...describe(result), since2022: describe(since(result, RECENT)).annual,
+    correlation: correlation(result.returns, parts[0]!.result.returns),
+  })),
   years: Object.fromEntries([...byPeriod(desk.days, desk.returns, 4)].map(([y, r]) => [y, {
     desk: r, bitcoin: byPeriod(bitcoin.days, bitcoin.returns, 4).get(y), stocks: byPeriod(spy.days, spy.returns, 4).get(y),
   }])),

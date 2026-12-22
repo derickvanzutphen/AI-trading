@@ -1,6 +1,6 @@
 /** Every idea in docs/study.md, judged by the rules written there. */
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { config } from "../src/config.ts";
 import { correlation } from "../src/core/analysis.ts";
 import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
@@ -17,6 +17,7 @@ import { type DayResult, dayTrade, firstOf, madeUpFunds, realFunds } from "./day
 import { type Market, simulate, type Strategy } from "./engine.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
 import { stockMomentum } from "./momentum.ts";
+import { type Pod, size, together, volatility } from "./pods.ts";
 import { costOf, halfSpreads } from "./spreads.ts";
 import { calm, isCompany, type StockRules } from "./stocks.ts";
 
@@ -37,13 +38,18 @@ interface Row {
   early: number;
   late: number;
   sharpe: number | null;
+  /** The five pass marks, then the extra hurdles. Empty for ideas 8 to 10, which have one of their own. */
   marks: boolean[];
   passed: boolean;
+  /** Whether it joined the desk. */
+  used: boolean;
 }
 const rows: Row[] = [];
+/** The daily returns of ideas 1 to 7 and 11, by number. */
+const pods = new Map<number, Pod>();
 let versions = 0;
-/** Ideas that are out of the market every night. */
-const INTRADAY = /^[1-4] /;
+/** Ideas up to this number are out of the market every night. */
+const INTRADAY = 4;
 const { bands, limits } = config;
 const percent = (x: number) => `${(100 * x).toFixed(1)}%`.padStart(7);
 
@@ -79,16 +85,17 @@ async function realCosts(funds: readonly string[], from?: string) {
   return costOf(half);
 }
 
-/** The extra hurdle of real costs. The result replaces the one with assumed costs. */
-async function atRealCosts(name: string, s: Series) {
-  describe(`${name.split(" ")[0]} at measured costs`, s);
+/** The extra hurdles, for the idea that was judged last. Its result at real costs replaces the first one. */
+function atRealCosts(s: Series, others: boolean[] = []) {
+  const row = rows.at(-1)!;
+  describe(`${row.idea} at measured costs`, s);
   byYear(s);
-  const passed = annual(s, "2016", SPLIT) > 0 && annual(s, SPLIT) > 0 && sharpe(s.returns, perYear(s)) >= 0.5;
-  console.log("  real spreads:", passed ? "pass" : "FAIL");
-  const file = `data/ideas/${name.replace(/\W+/g, "-")}.json`;
-  const before = JSON.parse(await readFile(file, "utf8")) as { passed: boolean };
-  const { days, returns, exposure } = s;
-  await writeFile(file, JSON.stringify({ ...before, passed: before.passed && passed, days, returns, exposure }));
+  const [early, late, ratio] = [annual(s, "2016", SPLIT), annual(s, SPLIT), sharpe(s.returns, perYear(s))];
+  row.marks.push(early > 0 && late > 0 && ratio >= 0.5, ...others);
+  row.passed = row.used = row.marks.every(Boolean);
+  Object.assign(row, { early, late, sharpe: ratio });
+  Object.assign(pods.get(row.idea)!, s);
+  console.log("  marks with the extra hurdles:", row.marks.map((m) => (m ? "pass" : "FAIL")).join(" "));
 }
 
 /** Two sources of profit in one account, each scaled to the same volatility. */
@@ -106,12 +113,12 @@ const annual = (s: Series, from = "2016", to = "2027") => {
   return summarise(c.days, c.returns, perYear(c)).annual;
 };
 
-function add(row: Omit<Row, "versions">, repeats = 0) {
-  rows.push({ ...row, versions: versions - repeats });
+function add(row: Omit<Row, "versions" | "used">, repeats = 0) {
+  rows.push({ ...row, versions: versions - repeats, used: row.passed });
   versions = 0;
 }
 
-async function judge(name: string, main: Series, doubled: Series, near: Series[]) {
+function judge(name: string, main: Series, doubled: Series, near: Series[]) {
   describe(name, main);
   describe("  at double costs", doubled);
   near.forEach((s, i) => { describe(`  main setting ${i ? "larger" : "smaller"}`, s); });
@@ -132,17 +139,15 @@ async function judge(name: string, main: Series, doubled: Series, near: Series[]
   console.log("  marks", marks.map((m, i) => `${i + 1}:${m ? "pass" : "FAIL"}`).join(" "),
     "| desk Sharpe with it", better.map(([a, b]) => `${a.toFixed(2)} to ${b.toFixed(2)}`).join(", then "),
     "| correlation with crypto", correlation(cut(desk, aligned.days[0]!, "2027").returns, aligned.days.map((d) => other.get(d) ?? 0)).toFixed(2), "\n");
+  const idea = Number(name.split(" ")[0]);
   // Doubling the costs isn't another version.
   add({
-    idea: Number(name.split(" ")[0]), name: name.replace(/^\d+ /, ""), early: gains[0]!, late: gains[1]!,
-    sharpe: s(main), marks, passed: marks.every(Boolean),
+    idea, name: name.replace(/^\d+ /, ""), early: gains[0]!, late: gains[1]!, sharpe: s(main), marks,
+    passed: marks.every(Boolean),
   }, 1);
-  const { days, returns, exposure } = main;
-  await writeFile(`data/ideas/${name.replace(/\W+/g, "-")}.json`,
-    JSON.stringify({ name, passed: marks.every(Boolean), intraday: INTRADAY.test(name), days, returns, exposure }));
+  pods.set(idea, { name, intraday: idea <= INTRADAY, days: main.days, returns: main.returns, exposure: main.exposure });
 }
 
-await mkdir("data/ideas", { recursive: true });
 const only = new Set((process.argv[2] ?? "1,2,3,4,5,6,7,8,9,10,11").split(",").map(Number));
 const calendar = await loadCalendar(END);
 const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
@@ -166,11 +171,11 @@ for (const [id, name, ...symbols] of [
   if (!only.has(id)) continue;
   const [signal, up, down] = (await loadMinutes(symbols, END)).map((m) => sessions(m, calendar));
   const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), { leverage: 3, volatility: 0.02 }, options);
-  await judge(`${id} ${name}`, run(), run({ cost: 0.0006 }), [run({ width: 0.75 }), run({ width: 1.25 })]);
+  judge(`${id} ${name}`, run(), run({ cost: 0.0006 }), [run({ width: 0.75 }), run({ width: 1.25 })]);
   const real = await realCosts(symbols.slice(1));
   const cost = (day: string, side: Side) => real(symbols[side === 1 ? 1 : 2], day);
   const final = run({ cost });
-  await atRealCosts(`${id} ${name}`, final);
+  atRealCosts(final);
   console.log("  a year from rises", percent(mean(final.up) * 252), "and from falls", percent(mean(final.down) * 252));
   for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, run({ cost, delay }));
   versions = 0;
@@ -217,7 +222,7 @@ if (only.has(3)) {
     const s = usSessions(coins.get(c)!, calendar);
     describe(`3 alone: ${c}`, dayTrade(s, madeUpFunds(s, 2), rules));
   }
-  await judge("3 Day trade Bitcoin and Ether in US hours", both({}), both({ cost: 0.0006 }), [both({ width: 0.75 }), both({ width: 1.25 })]);
+  judge("3 Day trade Bitcoin and Ether in US hours", both({}), both({ cost: 0.0006 }), [both({ width: 0.75 }), both({ width: 1.25 })]);
 
   // The real funds. Of two that do the same job, the one with the smaller spread is used.
   const FUNDS = { BTC: { up: ["BITX", "BITU"], down: ["SBIT"] }, ETH: { up: ["ETHU", "ETHT"], down: ["ETHD"] } };
@@ -259,9 +264,9 @@ if (only.has(3)) {
   const live = variant("real", "Alpaca");
   describe("3 since the real funds: real funds, Alpaca", live);
   byYear(live);
-  console.log("  real funds:", annual(live) > 0 && sharpe(live.returns, perYear(live)) >= 0.5 ? "pass" : "FAIL");
+  const follows = annual(live) > 0 && sharpe(live.returns, perYear(live)) >= 0.5;
   const whole = variant("real", "Binance", {}, "2016");
-  await atRealCosts("3 Day trade Bitcoin and Ether in US hours", whole);
+  atRealCosts(whole, [follows]);
   console.log("  a year from rises", percent(mean(whole.up) * 252), "and from falls", percent(mean(whole.down) * 252));
   for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, variant("real", "Binance", { delay }, "2016"));
   versions = 0;
@@ -306,7 +311,7 @@ if (only.has(4)) {
   describe("4 before costs, stop at 5% of the range", breakout(0.05, 0));
   describe("4 before costs, stop at the candle", breakout("candle", 0));
   describe("4 stop at the candle", breakout("candle"));
-  await judge("4 Opening range breakout", breakout(0.05), breakout(0.05, 0.0006), [breakout(0.0375), breakout(0.0625)]);
+  judge("4 Opening range breakout", breakout(0.05), breakout(0.05, 0.0006), [breakout(0.0375), breakout(0.0625)]);
 }
 
 const AVERAGE = 200;
@@ -332,7 +337,7 @@ const average = (closes: number[], price: number, n: number) => (mean(closes.sli
 
 if (only.has(5)) {
   const trend = (n: number, cost?: number) => swing((c, p) => p > average(c, p, n), cost);
-  await judge("5 Nasdaq trend", trend(AVERAGE), trend(AVERAGE, 0.0006), [trend(150), trend(250)]);
+  judge("5 Nasdaq trend", trend(AVERAGE), trend(AVERAGE, 0.0006), [trend(150), trend(250)]);
 }
 if (only.has(6)) {
   const rsi = (prices: number[]) => {
@@ -346,7 +351,7 @@ if (only.has(6)) {
   };
   const dip = (level: number, cost?: number) => swing((c, p, held) => held
     ? p <= average(c, p, 5) : p > average(c, p, AVERAGE) && rsi([...c.slice(-60), p]) < level, cost);
-  await judge("6 Buy the dip", dip(10), dip(10, 0.0006), [dip(7.5), dip(12.5)]);
+  judge("6 Buy the dip", dip(10), dip(10, 0.0006), [dip(7.5), dip(12.5)]);
 }
 
 if (only.has(7)) {
@@ -380,7 +385,7 @@ if (only.has(7)) {
     }, { from: 360, bands });
   };
   for (const i of PAIRS.keys()) describe(`7 alone: ${PAIRS[i]![1]}`, every(1, 1, [i]));
-  await judge("7 One rule, every market", every(1), every(1, 2), [every(0.75), every(1.25)]);
+  judge("7 One rule, every market", every(1), every(1, 2), [every(0.75), every(1.25)]);
 }
 
 if (only.has(8)) {
@@ -426,6 +431,8 @@ if (only.has(8)) {
     idea: 8, name: "Cheaper crypto orders", early: chosen[0], late: chosen[1], sharpe: null, marks: [],
     passed: chosen.every((x) => x > 0),
   });
+  // It works, but too little to be worth orders that can hang for minutes.
+  rows.at(-1)!.used = false;
   console.log();
 }
 
@@ -545,13 +552,33 @@ if (only.has(11)) {
   const market = closes.map((c, i) => (i ? c / closes[i - 1]! - 1 : 0));
   describe("  check: the S&P 500 fund", { days: main.days, returns: market.slice(-main.days.length) });
   versions = count;
-  await judge("11 Buy the strongest stocks", main, test({}, 0.002), [test({ from: 189 }), test({ from: 315 })]);
+  judge("11 Buy the strongest stocks", main, test({}, 0.002), [test({ from: 189 }), test({ from: 315 })]);
   console.log("turnover a year", main.turnover.toFixed(1), "| ended by delisting", main.delisted.join(", "));
   console.log("biggest days", main.jumps.map((j) => `${j.symbol} ${j.day} ${percent(j.move).trim()}`).join(", "));
   for (const [d, p] of [...main.picks].filter((_, i) => i % 6 === 0)) console.log(d, p.join(" "));
 }
 
 if (only.size === 11) {
-  await writeFile("site/data/study.json", `${JSON.stringify({ ideas: rows, controls }, (_, v: unknown) =>
+  // The desk with the ideas that passed, swinging as much as it did without them.
+  const passed = rows.filter((r) => r.passed && pods.has(r.idea)).map((r) => pods.get(r.idea)!);
+  const before = together(hourly, [], [1], calendar);
+  const { shares, result } = size(hourly, passed, volatility(before, 365), calendar);
+  describe("The desk before", before);
+  byYear(before);
+  describe(`With ${passed.map((p) => p.name).join(", ")}`, result, `shares ${shares.map((s) => s.toFixed(2)).join(" ")}`);
+  byYear(result);
+  // Not used to choose a size. It shows whether the chosen one is a lucky pick among its neighbours.
+  for (const trends of [1, 0.75, 0.5]) {
+    for (const trades of [1, 2, 3]) {
+      describe(`  crypto ${trends}, day trades ${trades}`, together(hourly, passed, [trends, ...passed.map(() => trades)], calendar));
+    }
+  }
+  const short = (r: Series) => ({
+    early: annual(r, "2016", SPLIT), late: annual(r, SPLIT), volatility: volatility(r, 365),
+    fall: summarise(r.days, r.returns, 365).maxDrawdown,
+  });
+  rows.sort((a, b) => a.idea - b.idea);
+  const output = { ideas: rows, controls, desk: { before: short(before), after: short(result) } };
+  await writeFile("site/data/study.json", `${JSON.stringify(output, (_, v: unknown) =>
     typeof v === "number" ? Number(v.toPrecision(4)) : v, 1)}\n`);
 }

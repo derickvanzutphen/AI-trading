@@ -36,10 +36,14 @@ jobs:
           node backtest/trials.ts learning72 > three.log & second=$!
           wait $first; wait $second
           cat day.log three.log; rm day.log three.log
+      - name: Test the ideas for improving it
+        run: node backtest/study.ts
+        env:
+          NODE_OPTIONS: --max-old-space-size=6000
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
       - name: Test the desk as configured
         run: node backtest/run.ts
-      - name: Test US funds
-        run: node backtest/stocks.ts
         env:
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
           ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}

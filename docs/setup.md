@@ -17,14 +17,15 @@ You need a GitHub account, a free [Alpaca](https://alpaca.markets/) account and 
 
 It may hold only cash at first. That is a decision: it buys when a trend starts.
 
-## 3. Let GitHub test the Nasdaq pod
+## 3. Let GitHub run the backtest
 
-The Nasdaq backtest needs the same keys, because prices for US stocks aren't free to download without an account.
+The backtest needs the same keys, because prices of US funds can't be downloaded without an account.
 
 1. In the repository, open **Settings**, **Secrets and variables**, **Actions**.
 2. Add `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`.
-3. Open **Actions**, choose **Backtest** and press **Run workflow**. The results land in `site/data/stocks.json`.
-4. If you like what you see, give the pod a share of the account in `src/config.ts`.
+3. Open **Actions**, choose **Backtest** and press **Run workflow**. The first run takes about half an hour, because it downloads ten years of prices. The results land in `site/data`, and the website shows them.
+
+After that it runs by itself whenever the rules change.
 
 ## Change something later
 
