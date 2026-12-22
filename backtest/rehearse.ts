@@ -9,7 +9,8 @@ import { Desk } from "../src/live/desk.ts";
 import { Store } from "../src/live/store.ts";
 import { memorySql } from "../test/exchange.ts";
 
-const until = Date.parse(process.argv[2]!);
+/** How long it runs, in minutes. */
+const until = Date.now() + 60_000 * Number(process.argv[2] ?? 60);
 const [key, secret] = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"].map((k) => process.env[k]!.trim());
 const market = new Alpaca(key!, secret!);
 const units = new Map<string, number>();

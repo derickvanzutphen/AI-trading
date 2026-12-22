@@ -138,7 +138,7 @@ function showControls(controls) {
       controls.length} markets, only ${new Intl.ListFormat("en-GB").format(won)} made money after costs.`;
   pairedBars($("controls"), {
     series: [{ name: "After costs", colour: DESK }],
-    groups: controls.map((c) => ({ name: c.market, values: [c.paid] })),
+    groups: controls.toSorted((a, b) => b.paid - a.paid).map((c) => ({ name: c.market, values: [c.paid] })),
     format: (v) => signed(v),
   });
 }

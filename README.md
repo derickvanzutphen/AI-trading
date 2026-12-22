@@ -4,11 +4,13 @@ A trading bot that runs day and night on real prices with fake money. It takes b
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/growth-dark.png">
-  <img src="docs/growth.png" alt="Backtest growth of one dollar since 2019 on a log scale. Nightdesk ends above Bitcoin with much smaller falls, and has gone sideways since 2024.">
+  <img src="docs/growth.png" alt="Backtest growth of one dollar since 2019 on a log scale. Nightdesk ends far above Bitcoin and the S&P 500, with much smaller falls than Bitcoin.">
 </picture>
 
 > [!IMPORTANT]
-> This is a backtest, not a live record. It made 54% a year since 2019 but only 16% a year since 2022, and it lost money in 2022, 2025 and 2026. Read [the risk assessment](docs/risk.md) before you believe the big number.
+> This is a backtest, not a live record. It made 65% a year since 2019 but only 26% a year since 2022, and it lost money in 2022 and 2025. Read [the risk assessment](docs/risk.md) before you believe the big number.
+
+**See it live:** [nightdesk.derickdvz2.workers.dev](https://nightdesk.derickdvz2.workers.dev) shows what it holds, every trade it made and what each one cost.
 
 ## How it works
 
@@ -19,50 +21,55 @@ flowchart LR
   T[Timer, every minute] --> D[Desk]
   P[Live prices from Alpaca] --> D
   D --> C[Crypto pod<br>trends, 24/7]
-  D --> N[Nasdaq pod<br>day trades]
+  D --> N[Day-trading pod<br>Nasdaq, US hours]
   C --> R[Risk manager]
   N --> R
   R --> O[Paper orders at Alpaca]
   D --> W[Public dashboard]
 ```
 
-| Part | What it does | Status |
-| --- | --- | --- |
-| **Crypto pod** | Checks Bitcoin, Ether and Solana every hour against nine trends, from 5 to 360 days long. It buys when a price breaks to a new high and raises a stop behind it. Calm coins get bigger positions. | Tested, on |
-| **Nasdaq pod** | Checks the Nasdaq-100 every half hour. When a move leaves the range that is normal for that time of day, it buys a fund that moves three times as much, up or down. It always sells before the close. | Built, off until tested on real prices |
-| **Risk manager** | Sits between the pods and the broker. It can shrink or close positions, never grow them. | On |
+| Part | What it does |
+| --- | --- |
+| **Crypto pod** | Checks Bitcoin, Ether and Solana every hour against nine trends, from 5 to 360 days long. It buys when a price breaks to a new high and raises a stop behind it. Calm coins get bigger positions. |
+| **Day-trading pod** | Checks the Nasdaq-100 every half hour. When a move leaves the range that is normal for that time of day, it buys a fund that moves three times as much, up or down. It only uses money that the coins leave idle, and always sells before the close. |
+| **Risk manager** | Sits between the pods and the broker. It can shrink or close positions, never grow them. |
 
-The crypto rules follow Zarattini, Pagani and Barbon, *Catching Crypto Trends* (2025). The Nasdaq rules follow Zarattini, Aziz and Barbon, *Beat the Market* (2024).
+The crypto rules follow Zarattini, Pagani and Barbon, *Catching Crypto Trends* (2025). The day-trading rules follow Zarattini, Aziz and Barbon, *Beat the Market* (2024).
 
 ## What the tests showed
 
-Prices are real and hourly, from January 2019 to November 2026. Every trade pays Alpaca's 0.25% fee plus half the bid-ask spread.
+Prices are real, from January 2019 to November 2026: hourly for coins, and by the minute for US funds. Coins pay Alpaca's 0.25% fee plus half the bid-ask spread. Funds pay the spread that was really quoted.
 
 | | Return a year | Since 2022 | Deepest fall | Sharpe ratio |
 | --- | --- | --- | --- | --- |
-| **Nightdesk as configured** | 54% | 16% | 38% | 1.35 |
+| **Nightdesk as configured** | 65% | 26% | 39% | 1.55 |
+| Crypto trends alone, in the same account | 52% | 15% | 38% | 1.37 |
 | Hold Bitcoin | 42% | 5% | 77% | 0.88 |
-| Same rules, three most traded coins of each month | 45% | 12% | 40% | 1.13 |
-| Same rules, four times the position size | 58% | −2% | 66% | 1.12 |
+| Hold the S&P 500 | 16% | 11% | 34% | 0.89 |
+| Crypto trends on the three most traded coins of each month | 45% | 12% | 40% | 1.13 |
+| Crypto trends at four times the position size | 58% | −2% | 66% | 1.12 |
 | Machine learning on its own, since 2020 | 14% | −4% | 84% | 0.55 |
-| Day trading Bitcoin and Ether | −78% | −81% | 100% | −4.98 |
+| Day trading Bitcoin and Ether themselves | −78% | −81% | 100% | −4.98 |
 
-- **More risk stops paying.** Four times the position size left the long-run return almost unchanged, turned the return since 2022 negative and deepened the worst fall to 66%.
-- **Day trading crypto fails on fees alone.** The same strategy goes from +31% a year to −78% once each trade costs 0.27%.
+- **A second source of profit helped more than any tuning.** Eleven ideas were written down with pass marks and then tested. Only day trading the Nasdaq-100 passed. It hardly moves with crypto, so it raised the return since 2022 from 15% to 26% a year at the same risk.
+- **Famous strategies failed.** The opening range breakout loses its profit to trading costs. Owning the 20 strongest of the 1,000 most traded US companies lost money, and choosing from more of them did worse.
+- **More risk stops paying.** Four times the position size left the long-run return of the crypto pod almost unchanged, turned its return since 2022 negative and deepened the worst fall to 66%.
+- **Day trading coins fails on fees alone.** The same strategy goes from +31% a year to −78% once each trade costs 0.27%.
 - **Machine learning didn't earn its place.** Boosted trees retrained every six months had a small amount of real skill, and trading on it cost more than it made.
-- **A drawdown brake wasn't worth its price.** Shrinking positions from a 20% fall gave up about 4 points of return a year and barely changed the deepest fall.
 
-All 30 versions are in [`site/data/trials`](site/data/trials), including the bad ones.
+[The study](docs/study.md) has the plan, the pass marks and every result, good and bad. All 84 versions that were tried count in the luck test.
 
 ## Run it
 
-You need Node 22.18 or later. The backtest needs no account.
+You need Node 22.18 or later. Prices of US funds need a free Alpaca account, with its keys in `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`. The first run downloads ten years of them, which takes about half an hour.
 
 ```sh
 npm install
 npm test            # rules, risk limits and a full desk against a pretend exchange
-npm run trials      # every version that was tried, on real prices
+npm run trials      # every version of the crypto rules
+npm run study       # the eleven ideas for improving them
 npm run backtest    # the desk as configured
+npm run rehearse    # the live desk on real prices for an hour, with a pretend account
 ```
 
 To run your own desk, follow [the setup guide](docs/setup.md). It takes about ten minutes and costs nothing.
@@ -74,9 +81,9 @@ To run your own desk, follow [the setup guide](docs/setup.md). It takes about te
 | [`src/config.ts`](src/config.ts) | Every setting. The backtest and the live desk read the same file. |
 | [`src/core`](src/core) | Trading rules, order planning, risk manager and statistics |
 | [`src/live`](src/live) | The desk itself, the Alpaca client and the Cloudflare entry point |
-| [`backtest`](backtest) | Simulator, price history and every version that was tried |
+| [`backtest`](backtest) | Simulator, price history, and every version and idea that was tried |
 | [`site`](site) | The dashboard, in plain HTML, CSS and JavaScript |
-| [`test`](test) | Tests, including crashes, refused orders, stale prices and restarts |
+| [`test`](test) | Tests, including crashes, refused orders, late prices and restarts |
 
 ## Fair warning
 

@@ -64,3 +64,105 @@ Every accepted idea then gets the same amount of risk. The total is set so that 
 
 - **Betting against market fear with VIX funds.** On one evening in February 2018 such funds lost about 90%. No stop can prevent that.
 - **Day trading the most active single stocks.** The best-known version needs live volume from the whole market in the first five minutes. That feed costs $99 a month, and the free one covers a small part of the volume.
+
+## Results
+
+**One idea of the eleven joined the desk: day trading the Nasdaq-100.** Everything below comes from the [backtest workflow](../.github/workflows/backtest.yml) on 22 December 2026.
+
+| | Idea | A year to 2022 | A year since 2023 | Sharpe ratio | A year at double costs | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Day trade the Nasdaq-100 | 8.7% | 9.5% | 0.72 | 0.1% | **Joined the desk** |
+| 2 | Day trade chip stocks | −0.8% | 9.6% | 0.29 | 3.7% | Failed mark 5, and lost money before 2023 at real spreads |
+| 3 | Day trade Bitcoin and Ether in US hours | 3.2% | 10.1% | 0.59 | 8.1% | Failed with the real funds |
+| 4 | Opening range breakout | −2.8% | 1.6% | 0.03 | −15.0% | Failed all five marks |
+| 5 | Nasdaq trend | 25.9% | 28.4% | 0.91 | 26.7% | Failed mark 5 |
+| 6 | Buy the dip | 4.9% | 12.9% | 0.59 | 7.6% | Failed mark 5 |
+| 7 | One rule, every market | 14.3% | 12.7% | 0.63 | 12.7% | Failed mark 5 |
+| 8 | Cheaper crypto orders | +0.4 points | +0.9 points | | | Passed, but not used |
+| 9 | Crypto outside US hours only | −16.0 points | −2.6 points | | | Failed |
+| 10 | Bet on falling crypto | −11.0 points | −36.0 points | | | Failed |
+| 11 | Buy the strongest stocks | −1.5% | −7.3% | 0.11 | −4.7% | Failed marks 1, 2, 3 and 5 |
+
+Ideas 1 to 3 are shown at the spreads that were really quoted. Ideas 8 to 10 show how much the crypto pod's yearly return would change.
+
+### Why the Nasdaq, and hardly anything else
+
+The same rules were run on twelve markets, with 0.03% per trade.
+
+| Market | A year after costs | Sharpe ratio before costs |
+| --- | --- | --- |
+| Nasdaq-100 | 9.6% | 1.43 |
+| Chip stocks | 9.6% | 1.22 |
+| S&P 500 | 0.9% | 1.00 |
+| Oil | −4.3% | 0.12 |
+| Small companies | −6.7% | 0.21 |
+| Emerging markets | −6.8% | 0.16 |
+| Silver | −7.3% | −0.11 |
+| China | −7.4% | −0.19 |
+| Gold | −8.3% | 0.17 |
+| Gas | −9.4% | −0.58 |
+| Energy stocks | −9.7% | −0.18 |
+| US bonds | −10.3% | 0.08 |
+
+That fits the explanation in the plan. The rules work where leveraged funds are big enough to push the market at the end of the day. If they only worked by luck, the winners would be scattered at random.
+
+### Speed hardly matters
+
+| Filled this long after the signal | At once | 1 minute | 2 | 3 | 5 | 10 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Nasdaq-100, a year | 11.4% | 9.0% | 8.0% | 6.7% | 7.5% | 8.2% |
+
+The desk trades within seconds of its signal, and even ten minutes would leave most of the profit. A faster and more expensive price feed wouldn't change the result.
+
+### The free price feed is good enough
+
+The live desk sees today's prices on one exchange, IEX. Alpaca has those prices since July 2020. From then on, the day trades made 10.4% a year with a Sharpe ratio of 0.83 on IEX's prices, against 10.7% and 0.86 on prices from the whole market.
+
+### The near miss
+
+Day trading Bitcoin and Ether looked like the best idea in the first round, with 12.1% a year and a Sharpe ratio of 1.08. Then came the extra hurdles.
+
+- Real spreads are wide. Half the spread of the fund that gains when Ether falls was 0.11% to 0.14%, not the 0.03% assumed. That cut the return to 6.2%.
+- From June 2024, when all four real funds existed, it made 2.2% a year with a Sharpe ratio of 0.26. The plan asks for 0.5.
+- One year, 2023, made most of the profit.
+
+### More stocks to choose from made it worse
+
+Idea 11 looked at every US company that traded since 2016, 6,210 in total. That includes 966 that were later delisted.
+
+| Hold the 20 strongest of the | 100 most traded | 500 | 1,000 | 2,000 | 4,000 |
+| --- | --- | --- | --- | --- | --- |
+| Return a year | 5.9% | 1.8% | −3.8% | −4.0% | −12.5% |
+
+The S&P 500 made 14.3% a year over the same time. The test itself looks sound: owning all 1,000 made 11.0% a year and owning the 100 most traded 13.1%, both close to the market, and the biggest one-day moves match real news.
+
+### The desk with the winner on board
+
+The plan gives each source of profit the same risk, and sets the total so that the desk swings as much as before. That gave the crypto pod 95% of the account and doubled the size of the day trades. Equal risk would have asked for even bigger ones, but one position may not pass 70% of the account, so it would hardly have mattered.
+
+| | Before | After |
+| --- | --- | --- |
+| Return a year, 2019 to 2022 | 85.6% | 101.7% |
+| Return a year, 2023 to 2026 | 26.0% | 35.2% |
+| Yearly volatility | 37% | 37% |
+| Deepest fall | 39% | 38% |
+
+| | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Before | 67% | 168% | 229% | −20% | 111% | 43% | −11% | −8% |
+| After | 42% | 221% | 275% | −4% | 124% | 36% | −2% | 9% |
+
+The size isn't a lucky pick. Every neighbour does better than the old desk's 53% a year, or takes much less risk:
+
+| Share of the crypto pod | Day trades at the tested size | Twice | Three times |
+| --- | --- | --- | --- |
+| 100% | 61%, falls 39% | 66%, falls 40% | 67%, falls 40% |
+| 75% | 51%, falls 31% | 55%, falls 32% | 56%, falls 32% |
+| 50% | 38%, falls 23% | 43%, falls 23% | 44%, falls 23% |
+
+### What could still be wrong
+
+- **The day trades are public knowledge.** The rules were published in 2024. In the desk they made 4% in 2024, 1% in 2025 and 19% in 2026, so most of the profit since then comes from one year.
+- **The best of eleven looks good by luck.** All versions count in the luck test, which gives 97% for all years and 27% since 2022.
+- **The backtest sees a day trade only when it ends.** The live desk can sell earlier, when the daily loss limit is hit.
+- **Mark 5 was hard on ideas 2 and 5 to 7.** Crypto did so well until 2021 that almost anything else dilutes it. The Nasdaq trend came closest, and would be the next idea to look at if crypto keeps fading.

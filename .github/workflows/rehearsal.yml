@@ -1,26 +1,32 @@
 name: Rehearsal
 
+# The live desk in real time on Alpaca's prices, with a pretend account. Run it on a branch before a
+# change to the live code reaches main.
 on:
-  push:
-    branches: [probe]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How many minutes to run, 300 at most
+        default: "60"
 
 permissions:
   contents: read
 
 concurrency:
-  group: rehearsal
+  group: rehearsal-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   rehearse:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 310
     env:
       ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
       ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      MINUTES: ${{ inputs.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-      - run: node backtest/rehearse.ts 2026-12-22T21:03:00Z
+      - run: node backtest/rehearse.ts "$MINUTES"

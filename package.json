@@ -12,6 +12,7 @@
     "check": "tsc -p . && tsc -p src/live && biome check .",
     "test": "node --test test/*.test.ts",
     "backtest": "node backtest/run.ts",
+    "rehearse": "node backtest/rehearse.ts",
     "trials": "node backtest/trials.ts",
     "study": "node --max-old-space-size=6000 backtest/study.ts",
     "dev": "wrangler dev",
