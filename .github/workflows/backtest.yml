@@ -6,20 +6,28 @@ on:
     branches: [main]
     paths: [src/config.ts, "src/core/**", "backtest/**", .github/workflows/backtest.yml]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch to test. Prices are cached for every branch when this runs from main
+        default: main
+      ideas:
+        description: Only test these ideas of the second study, such as 12,13
 
 permissions:
   contents: write
 
 concurrency:
-  group: backtest-${{ github.ref }}
+  group: backtest-${{ inputs.ref || github.ref_name }}-${{ inputs.ideas }}
   cancel-in-progress: true
 
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref_name }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: data
@@ -29,6 +37,7 @@ jobs:
         with:
           node-version: 24
       - name: Try every version
+        if: "!inputs.ideas"
         run: |
           node backtest/trials.ts trend
           node backtest/trials.ts costs
@@ -37,11 +46,20 @@ jobs:
           wait $first; wait $second
           cat day.log three.log; rm day.log three.log
       - name: Test the ideas for improving it
+        if: "!inputs.ideas"
         run: npm run study
         env:
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
           ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      - name: Test more freedom
+        if: hashFiles('backtest/study-2.ts') != ''
+        run: npm run study-2 -- $IDEAS
+        env:
+          IDEAS: ${{ inputs.ideas }}
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
       - name: Test the desk as configured
+        if: "!inputs.ideas"
         run: node backtest/run.ts
         env:
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
