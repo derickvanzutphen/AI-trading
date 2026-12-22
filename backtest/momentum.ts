@@ -16,6 +16,8 @@ export interface StockRules {
 export interface StockResult {
   days: string[];
   returns: number[];
+  /** Share of the money that was invested at the end of each day. */
+  exposure: number[];
   /** Share of the money that changed hands per year, one way. */
   turnover: number;
   picks: Map<string, string[]>;
@@ -49,7 +51,7 @@ export function strongest(t: Table, day: number, rules: StockRules): number[] {
 export function stockMomentum(t: Table, rules: StockRules, calm: (day: number) => boolean, cost: number): StockResult {
   const n = t.days.length;
   const start = Math.max(rules.from + 1, 60);
-  const out: StockResult = { days: [], returns: [], turnover: 0, picks: new Map(), delisted: 0 };
+  const out: StockResult = { days: [], returns: [], exposure: [], turnover: 0, picks: new Map(), delisted: 0 };
   let units = new Map<number, number>();
   let cash = 1;
   let previous = 1;
@@ -95,6 +97,7 @@ export function stockMomentum(t: Table, rules: StockRules, calm: (day: number) =
     }
     out.days.push(t.days[d]!);
     out.returns.push(equity / previous - 1);
+    out.exposure.push(1 - cash / equity);
     previous = equity;
     const due = (d - start) % rules.every === 0;
     if (due || (units.size > 0 && !calm(d))) {

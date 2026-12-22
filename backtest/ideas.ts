@@ -20,7 +20,7 @@ const SPLIT = "2023";
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 
-export interface Series { days: string[]; returns: number[] }
+export interface Series { days: string[]; returns: number[]; exposure?: number[] }
 const { bands, limits } = config;
 const percent = (x: number) => `${(100 * x).toFixed(1)}%`.padStart(7);
 
@@ -74,11 +74,13 @@ async function judge(name: string, main: Series, doubled: Series, near: Series[]
   console.log("  marks", marks.map((m, i) => `${i + 1}:${m ? "pass" : "FAIL"}`).join(" "),
     "| desk Sharpe with it", better.map(([a, b]) => `${a.toFixed(2)} to ${b.toFixed(2)}`).join(", then "),
     "| correlation with crypto", correlation(cut(desk, aligned.days[0]!, "2027").returns, aligned.days.map((d) => other.get(d) ?? 0)).toFixed(2), "\n");
-  await writeFile(`data/ideas/${name.replace(/\W+/g, "-")}.json`, JSON.stringify(main));
+  const { days, returns, exposure } = main;
+  await writeFile(`data/ideas/${name.replace(/\W+/g, "-")}.json`,
+    JSON.stringify({ name, passed: marks.every(Boolean), days, returns, exposure }));
 }
 
 await mkdir("data/ideas", { recursive: true });
-const only = new Set((process.argv[2] ?? "3,4,5,6,7,8,9,10,11").split(",").map(Number));
+const only = new Set((process.argv[2] ?? "1,2,3,4,5,6,7,8,9,10,11").split(",").map(Number));
 const calendar = await loadCalendar(END);
 const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
 const hourly = await loadHourly(COINS, "2018-01", "2026-11");
@@ -92,6 +94,15 @@ if ([3, 8, 9].some((i) => only.has(i))) for (const c of COINS) coins.set(c, awai
 const minutes = new Map<string, Session[]>();
 if ([4, 5, 6].some((i) => only.has(i))) {
   for (const m of await loadMinutes(["QQQ", "TQQQ", "SQQQ"], END)) minutes.set(m.symbol, sessions(m, calendar));
+}
+
+for (const [id, name, ...symbols] of [
+  [1, "Day trade the Nasdaq-100", "QQQ", "TQQQ", "SQQQ"], [2, "Day trade chip stocks", "SOXX", "SOXL", "SOXS"],
+] as const) {
+  if (!only.has(id)) continue;
+  const [signal, up, down] = (await loadMinutes(symbols, END)).map((m) => sessions(m, calendar));
+  const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), config.nasdaq, options);
+  await judge(`${id} ${name}`, run(), run({ cost: 0.0006 }), [run({ width: 0.75 }), run({ width: 1.25 })]);
 }
 
 if (only.has(3)) {

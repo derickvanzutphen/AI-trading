@@ -14,6 +14,8 @@ export interface Market {
   price: Float64Array[];
   /** Fee plus half the bid-ask spread for each symbol, as a share of the trade. */
   cost: number[];
+  /** Whether a symbol can be traded at a step. Always, when left out. */
+  open?: (symbol: number, step: number) => boolean;
 }
 
 /** Target weight for each symbol. Null for "leave it as it is". */
@@ -26,8 +28,9 @@ export interface Result {
   trades: number;
   turnover: number;
   costs: number;
-  /** Average share of the account that was invested. */
+  /** Average share of the account that was invested, and the share at the end of each day. */
   invested: number;
+  exposure: number[];
   events: { day: string; text: string }[];
 }
 
@@ -46,6 +49,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
   const events: Result["events"] = [];
   const days: string[] = [];
   const returns: number[] = [];
+  const exposure: number[] = [];
   let cash = 1;
   let previous = 1;
   let trades = 0;
@@ -78,7 +82,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
 
     for (const order of planOrders(equity, held, wanted, options.bands, options.limits?.single)) {
       const i = symbols.indexOf(order.symbol);
-      if (Number.isNaN(price[i]!)) continue;
+      if (Number.isNaN(price[i]!) || market.open?.(i, t) === false) continue;
       const buying = order.side === "buy";
       const value = buying ? Math.min(order.value, cash / (1 + cost[i]!)) : order.value;
       if (value <= 0) continue;
@@ -100,13 +104,14 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
       }));
       days.push(day);
       returns.push(end / previous - 1);
+      exposure.push(1 - cash / end);
       previous = end;
     }
   }
   const years = (time.at(-1)! - time[options.from]!) / (365.25 * 86_400_000);
   return {
     days, returns, events, trades: trades / years, turnover: turnover / years,
-    costs: costs / years, invested: invested / (time.length - options.from),
+    costs: costs / years, invested: invested / (time.length - options.from), exposure,
   };
 }
 
