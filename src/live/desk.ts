@@ -127,7 +127,9 @@ export class Desk {
     if (this.#paused) return;
 
     const { bands, limits, stocks } = this.#config;
-    const targets = constrain(this.#targets(now, held, account.equity), ruling.size, limits);
+    // Day trades use idle cash. They never push out a coin or a stock.
+    const targets = constrain(this.#targets(now, held, account.equity), ruling.size, limits,
+      (symbol) => this.#pod(symbol) === "day");
     const plan = (pods: Pod[], within: Bands) => {
       const [own, wanted] = [held, targets].map((m) =>
         new Map([...m].filter(([symbol]) => pods.includes(this.#pod(symbol)))));

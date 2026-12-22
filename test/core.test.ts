@@ -112,6 +112,16 @@ test("the risk manager benches, brakes and stops", () => {
   assert.equal(assess(ruling.state, "d9", 100, limits).size, 0, "a hard stop is for good");
 });
 
+test("day trades get only the money that the others leave", () => {
+  const limits = { single: 0.7, gross: 1, dailyLoss: 0.08, stop: 0.5, brake: null };
+  const fund = (s: string) => s === "TQQQ";
+  const got = constrain(new Map([["BTC", 0.5], ["NVDA", 0.2], ["TQQQ", 0.6]]), 1, limits, fund);
+  assert.deepEqual([...got].map(([s, w]) => [s, Number(w.toFixed(6))]), [["BTC", 0.5], ["NVDA", 0.2], ["TQQQ", 0.3]]);
+  const full = constrain(new Map([["BTC", 0.7], ["ETH", 0.7], ["TQQQ", 0.6]]), 1, limits, fund);
+  assert.equal(full.get("TQQQ"), 0);
+  assert.ok(Math.abs(full.get("BTC")! - 0.5) < 1e-12);
+});
+
 test("limits can only make positions smaller", () => {
   const wanted = new Map([["A", 0.9], ["B", 0.6], ["C", -1]]);
   const allowed = constrain(wanted, 0.5, config.limits);

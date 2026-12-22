@@ -37,6 +37,12 @@ const NOT_A_COMPANY = new RegExp("\\b(ETF|ETN|ETP|Fund|Funds|Trust|Notes?|Warran
 export const isCompany = (a: Asset): boolean => ["NYSE", "NASDAQ", "AMEX"].includes(a.exchange) &&
   /^[A-Z]{1,5}(\.[A-Z])?$/.test(a.symbol) && !NOT_A_COMPANY.test(a.name);
 
+/** "Rocket Lab Corporation Common Stock" becomes "Rocket Lab". */
+export const shortName = (name: string): string => name
+  .replace(/,?\s+(Class [A-Z]\b|Common (Stock|Shares?)|Ordinary Shares?|American Depositary|Sponsored|ADS|ADR|Subordinate Voting|Registry Shares?).*$/i, "")
+  .replace(/(,?\s+(Inc|Incorporated|Corp|Corporation|Company|Co|Ltd|Limited|plc|N\.?V|S\.?A|SE|AG)\.?)+$/i, "")
+  .trim() || name;
+
 export const rise = (c: Company): number => c.after / c.before - 1;
 
 export function strongest<C extends Company>(companies: readonly C[], rules: StockRules): C[] {

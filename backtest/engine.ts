@@ -38,6 +38,8 @@ export interface Options {
   from: number;
   bands: Bands;
   limits?: Limits;
+  /** Symbols that only get the money that the others leave idle. */
+  last?: (symbol: string) => boolean;
   /** Called for every trade, with its size as a share of the account. */
   onTrade?: (step: number, symbol: number, side: "buy" | "sell", size: number) => void;
 }
@@ -78,7 +80,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
     strategy(t, price).forEach((w, i) => {
       if (w !== null) targets.set(symbols[i]!, w);
     });
-    const wanted = options.limits ? constrain(targets, size, options.limits) : targets;
+    const wanted = options.limits ? constrain(targets, size, options.limits, options.last) : targets;
 
     for (const order of planOrders(equity, held, wanted, options.bands, options.limits?.single)) {
       const i = symbols.indexOf(order.symbol);

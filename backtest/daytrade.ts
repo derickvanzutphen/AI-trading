@@ -15,6 +15,8 @@ export type Fund = (day: number, minute: number, side: Side) => number;
 export interface DayResult {
   days: string[];
   returns: number[];
+  /** Share of the money in a fund at some time of the day. */
+  exposure: number[];
   /** Returns from rises and from falls apart. */
   up: number[];
   down: number[];
@@ -44,7 +46,7 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
   const { cost = COST, width = 1, delay = 1 } = options;
   const bars = signal.map(halfHours);
   const price = typeof cost === "number" ? () => cost : cost;
-  const out: DayResult = { days: [], returns: [], up: [], down: [], trades: 0 };
+  const out: DayResult = { days: [], returns: [], exposure: [], up: [], down: [], trades: 0 };
   for (let d = rules.noiseDays + 1; d < signal.length; d++) {
     const setup = prepare(bars.slice(d - rules.noiseDays - 1, d).flat(), rules)!;
     for (const mark of Object.keys(setup.moves)) setup.moves[mark]! *= width;
@@ -53,6 +55,7 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
     const gains = { [-1]: 0, [1]: 0 } as Record<Side, number>;
     let side: Side = 0;
     let entry = 0;
+    let used = 0;
     const leave = (minute: number) => {
       const fee = price(signal[d]!.day, side);
       if (side) gains[side] += setup.weight * (fund(d, minute, side) / entry * (1 - fee) - 1 - fee);
@@ -65,6 +68,7 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
       side = next;
       if (side) {
         entry = fund(d, minute, side);
+        used = setup.weight;
         out.trades++;
       }
     }
@@ -73,6 +77,7 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
     out.up.push(gains[1]);
     out.down.push(gains[-1]);
     out.returns.push(gains[1] + gains[-1]);
+    out.exposure.push(used);
   }
   return out;
 }

@@ -11,7 +11,7 @@ import { newYorkTime } from "../src/live/alpaca.ts";
 import { listings, loadCalendar, loadDaily, loadMinutes, loadTable, type Session, sessions } from "./alpaca.ts";
 import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
-import { dayTrade, madeUpFunds, realFunds } from "./daytrade.ts";
+import { type DayResult, dayTrade, madeUpFunds, realFunds } from "./daytrade.ts";
 import { type Market, simulate, type Strategy } from "./engine.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
 import { stockMomentum } from "./momentum.ts";
@@ -23,6 +23,8 @@ const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 
 export interface Series { days: string[]; returns: number[]; exposure?: number[] }
+/** Ideas that are out of the market every night. */
+const INTRADAY = /^[1-4] /;
 const { bands, limits } = config;
 const percent = (x: number) => `${(100 * x).toFixed(1)}%`.padStart(7);
 
@@ -78,7 +80,7 @@ async function judge(name: string, main: Series, doubled: Series, near: Series[]
     "| correlation with crypto", correlation(cut(desk, aligned.days[0]!, "2027").returns, aligned.days.map((d) => other.get(d) ?? 0)).toFixed(2), "\n");
   const { days, returns, exposure } = main;
   await writeFile(`data/ideas/${name.replace(/\W+/g, "-")}.json`,
-    JSON.stringify({ name, passed: marks.every(Boolean), days, returns, exposure }));
+    JSON.stringify({ name, passed: marks.every(Boolean), intraday: INTRADAY.test(name), days, returns, exposure }));
 }
 
 await mkdir("data/ideas", { recursive: true });
@@ -123,7 +125,10 @@ if (only.has(3)) {
       const s = usSessions(coins.get(c)!, calendar);
       return dayTrade(s, madeUpFunds(s, 2), { ...rules, leverage: 2 }, options);
     });
-    return { days: a!.days, returns: a!.returns.map((r, i) => (r + (b!.returns[b!.days.indexOf(a!.days[i]!)] ?? 0)) / 2) };
+    const other = new Map(b!.days.map((d, i) => [d, i]));
+    const half = (x: DayResult["returns"], y: DayResult["returns"]) =>
+      a!.days.map((d, i) => (x[i]! + (y[other.get(d) ?? -1] ?? 0)) / 2);
+    return { days: a!.days, returns: half(a!.returns, b!.returns), exposure: half(a!.exposure, b!.exposure) };
   };
   for (const c of ["BTC", "ETH"]) {
     const s = usSessions(coins.get(c)!, calendar);
@@ -136,7 +141,7 @@ if (only.has(4)) {
   const [signal, up, down] = ["QQQ", "TQQQ", "SQQQ"].map((s) => minutes.get(s)!);
   const fund = realFunds(signal!, up!, down!);
   const breakout = (stopAt: number | "candle", cost = 0.0003): Series => {
-    const out: Series = { days: [], returns: [] };
+    const out = { days: [] as string[], returns: [] as number[], exposure: [] as number[] };
     for (let d = 15; d < signal!.length; d++) {
       const s = signal![d]!;
       let range = 0;
@@ -148,6 +153,7 @@ if (only.has(4)) {
       out.days.push(s.day);
       if (!side) {
         out.returns.push(0);
+        out.exposure.push(0);
         continue;
       }
       const at = 5;
@@ -162,6 +168,7 @@ if (only.has(4)) {
         const won = stopAt === "candle" && (side === 1 ? s.high[m]! >= target : s.low[m]! <= target);
         if (hit || won) exit = m;
       }
+      out.exposure.push(weight);
       out.returns.push(weight * ((fund(d, exit, side) / fund(d, at, side)) * (1 - cost) - 1 - cost));
     }
     return out;
