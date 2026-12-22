@@ -126,13 +126,13 @@ function showEvidence(b, trials) {
 
 /** Why an idea was dropped, by the first pass mark it missed. */
 const MISSED = [
-  "Lost money after costs", "Too much risk for its return", "Dies when costs double",
-  "Only works with one exact setting", "Didn’t make the whole desk better",
-  "Real spreads eat the profit", "Barely made money with the real funds",
+  "Lost money", "Too risky for its return", "Dies at double costs", "Too fragile", "No gain for the desk",
+  "Real spreads ate the profit", "Failed with the real funds",
 ];
 
 function showControls(controls) {
-  const won = controls.filter((c) => c.paid > 0).map((c) => c.market);
+  const inText = (name) => /\d/.test(name) ? `the ${name}` : /^(China|US)/.test(name) ? name : name.toLowerCase();
+  const won = controls.filter((c) => c.paid > 0).map((c) => inText(c.market));
   $("control-story").textContent =
     `If that is the reason, the rules should fail on markets without such big funds. They do. Of ${
       controls.length} markets, only ${new Intl.ListFormat("en-GB").format(won)} made money after costs.`;
@@ -150,7 +150,7 @@ function showIdeas({ ideas, desk: { before, after } }) {
   fillTable($("ideas"), ["Idea", "A year to 2022", "A year since 2023", "Sharpe ratio", "Verdict"], ideas.map((i) => [
     i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2),
     i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
-      : MISSED[i.marks.indexOf(false)] ?? "Made the crypto trends worse",
+      : MISSED[i.marks.indexOf(false)] ?? "Worse than before",
   ]));
   $("ideas-result").textContent =
     `With the winner on board and no more risk than before, the desk made ${percent(after.early)} a year to 2022 instead of ${
