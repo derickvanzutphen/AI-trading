@@ -7,6 +7,7 @@ import type { Hourly } from "./binance.ts";
 import type { Market, Strategy } from "./engine.ts";
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 /** Fee of 0.25% plus half the spread on Alpaca, measured on 22 December 2026. */
 export const COSTS: Record<string, number> = {
@@ -15,7 +16,7 @@ export const COSTS: Record<string, number> = {
 };
 
 export const market = (data: Hourly, cost?: number): Market => ({
-  symbols: data.coins, time: data.time.map((t) => t + HOUR), price: data.close,
+  symbols: data.coins, time: data.time.map((t) => t + (data.step ?? HOUR)), price: data.close,
   cost: data.coins.map((c) => cost ?? COSTS[c] ?? 0.006),
 });
 
@@ -36,21 +37,22 @@ export interface TrendOptions {
 
 export function trend(data: Hourly, rules: CryptoRules, options: TrendOptions = {}): Strategy {
   const { top = data.coins.length, every = 1 } = options;
-  const days = data.time.length / 24;
-  const closes = data.close.map((c) => Array.from({ length: days }, (_, d) => c[d * 24 + 23]!));
+  const perDay = DAY / (data.step ?? HOUR);
+  const days = data.time.length / perDay;
+  const closes = data.close.map((c) => Array.from({ length: days }, (_, d) => c[(d + 1) * perDay - 1]!));
   const longest = Math.max(...rules.lookbacks);
   let legs: Leg[][] = data.coins.map(() => flat(rules));
   let views: Outlook[] = [];
   let chosen: boolean[] = [];
 
   return (t, price) => {
-    const day = Math.floor(t / 24);
-    if (t % 24 === 0 || !views.length) {
+    const day = Math.floor(t / perDay);
+    if (t % perDay === 0 || !views.length) {
       views = closes.map((c) =>
         outlook(c.slice(Math.max(0, day - longest), day).filter((x) => !Number.isNaN(x)), rules));
       const traded = data.volume.map((v, i) =>
         views[i]!.volatility && !Number.isNaN(price[i]!)
-          ? mean(Array.from(v.subarray(Math.max(0, t - 720), t))) : -1);
+          ? mean(Array.from(v.subarray(Math.max(0, t - 30 * perDay), t))) : -1);
       const cut = [...traded].sort((a, b) => b - a)[top - 1]!;
       chosen = traded.map((v) => v > 0 && v >= cut);
     }

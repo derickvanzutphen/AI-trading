@@ -6,7 +6,7 @@ import type { Asset } from "./stocks.ts";
 
 /** The free plan allows 200 requests a minute, and the live desk needs some of them. */
 const PER_MINUTE = Number(process.env["PER_MINUTE"] ?? 170);
-const DIR = "data/stocks";
+export const DIR = "data/stocks";
 const COLUMNS = 8;
 export const FIRST_YEAR = 2016;
 
@@ -16,7 +16,7 @@ export interface Minutes {
   rows: Float64Array;
 }
 
-interface RawBar { t: string; o: number; h: number; l: number; c: number; vw: number; v: number }
+export interface RawBar { t: string; o: number; h: number; l: number; c: number; vw: number; v: number }
 
 interface Page { bars: Record<string, RawBar[]> | null; next_page_token: string | null }
 
@@ -55,14 +55,18 @@ export async function get<T>(url: string, query: Record<string, string>): Promis
   }
 }
 
-async function bars(symbols: readonly string[], timeframe: string, start: string, end: string) {
+/** Every bar of a few symbols. Adjusted for splits and dividends, unless told otherwise. */
+export async function bars(
+  symbols: readonly string[], timeframe: string, start: string, end: string,
+  { feed = "sip", adjustment = "all" }: { feed?: "sip" | "iex"; adjustment?: "all" | "raw" } = {},
+) {
   const out = new Map<string, RawBar[]>(symbols.map((s) => [s, []]));
   for (let token: string | null = ""; token !== null;) {
     const page: Page = await get<Page>("https://data.alpaca.markets/v2/stocks/bars", {
-      symbols: symbols.join(","), timeframe, start, end, feed: "sip", adjustment: "all",
+      symbols: symbols.join(","), timeframe, start, end, feed, adjustment,
       limit: "10000", ...(token && { page_token: token }),
     });
-    for (const [s, rows] of Object.entries(page.bars ?? {})) out.get(s)!.push(...rows);
+    for (const [s, rows] of Object.entries(page.bars ?? {})) out.get(s)?.push(...rows);
     token = page.next_page_token;
   }
   return out;
@@ -152,16 +156,22 @@ export interface Table {
   dollars: Float32Array[];
 }
 
-/** Daily prices of thousands of symbols, side by side. */
-export async function loadTable(symbols: readonly string[], days: readonly string[], end: string): Promise<Table> {
-  await mkdir(`${DIR}/daily`, { recursive: true });
+/** Daily columns of thousands of symbols, side by side, cached in batches. */
+async function columns(
+  symbols: readonly string[], days: readonly string[], end: string,
+  { folder, adjustment, blanks, read }: {
+    folder: string; adjustment: "all" | "raw"; blanks: number[]; read: (b: RawBar) => number[];
+  },
+): Promise<Map<string, Float32Array[]>> {
+  await mkdir(`${DIR}/${folder}`, { recursive: true });
   const at = new Map(days.map((d, i) => [d, i]));
+  const width = blanks.length + 1;
   const batches: string[][] = [];
   for (let i = 0; i < symbols.length; i += 60) batches.push(symbols.slice(i, i + 60));
   const found = new Map<string, Float32Array[]>();
   await Promise.all(Array.from({ length: 6 }, async () => {
     for (let batch = batches.pop(); batch; batch = batches.pop()) {
-      const file = `${DIR}/daily/${batch[0]}-${batch.at(-1)}-${batch.length}-${end}`;
+      const file = `${DIR}/${folder}/${batch[0]}-${batch.at(-1)}-${batch.length}-${end}`;
       let names: [string, number][];
       let values: Float32Array;
       try {
@@ -169,9 +179,10 @@ export async function loadTable(symbols: readonly string[], days: readonly strin
         const raw = await readFile(`${file}.bin`);
         values = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
       } catch {
-        const rows = [...await bars(batch, "1Day", `${FIRST_YEAR}-01-01`, end)].map(([s, r]) => [s, r.flatMap((b) => {
+        const found = await bars(batch, "1Day", `${FIRST_YEAR}-01-01`, end, { adjustment });
+        const rows = [...found].map(([s, r]) => [s, r.flatMap((b) => {
           const d = at.get(b.t.slice(0, 10));
-          return d === undefined ? [] : [d, b.o, b.c, b.vw * b.v];
+          return d === undefined ? [] : [d, ...read(b)];
         })] as const);
         names = rows.map(([s, r]) => [s, r.length]);
         values = Float32Array.from(rows.flatMap(([, r]) => r));
@@ -183,18 +194,32 @@ export async function loadTable(symbols: readonly string[], days: readonly strin
         const r = values.subarray(from, from + length);
         from += length;
         if (!length) continue;
-        const columns = [NaN, NaN, 0].map((blank) => new Float32Array(days.length).fill(blank));
-        for (let i = 0; i < length; i += 4) columns.forEach((c, j) => { c[r[i]!] = r[i + 1 + j]!; });
-        found.set(s, columns);
+        const filled = blanks.map((blank) => new Float32Array(days.length).fill(blank));
+        for (let i = 0; i < length; i += width) filled.forEach((c, j) => { c[r[i]!] = r[i + 1 + j]!; });
+        found.set(s, filled);
       }
     }
   }));
+  return found;
+}
+
+/** Daily prices of thousands of symbols. */
+export async function loadTable(symbols: readonly string[], days: readonly string[], end: string): Promise<Table> {
+  const found = await columns(symbols, days, end, {
+    folder: "daily", adjustment: "all", blanks: [NaN, NaN, 0], read: (b) => [b.o, b.c, b.vw * b.v],
+  });
   const names = [...found.keys()].sort();
   return {
     symbols: names, days: [...days], open: names.map((s) => found.get(s)![0]!),
     close: names.map((s) => found.get(s)![1]!), dollars: names.map((s) => found.get(s)![2]!),
   };
 }
+
+/** Daily bars as they were printed at the time: open, high, low, close and shares, by symbol. */
+export const loadPrinted = (symbols: readonly string[], days: readonly string[], end: string) =>
+  columns(symbols, days, end, {
+    folder: "printed", adjustment: "raw", blanks: [NaN, NaN, NaN, NaN, 0], read: (b) => [b.o, b.h, b.l, b.c, b.v],
+  });
 
 /**
  * Half-hour bars in US hours as the live desk sees them, keyed by day. Coins trade on Alpaca's own

@@ -20,15 +20,21 @@ async function dayPod(market: DayMarket, calendar: ReadonlyMap<string, number>):
   });
 }
 
-/** The desk with all its sources of profit, and each of them alone in the same account. */
-export async function simulateDesk() {
-  const { crypto, day } = config;
-  const hourly: Hourly = await loadHourly(crypto.pairs.map((p) => p.replace("/USD", "")), "2018-01", END.slice(0, 7));
-  const calendar = await loadCalendar(END);
+/** The day trades as configured, one pod for each market. */
+export async function dayPods(calendar: ReadonlyMap<string, number>): Promise<Pod[]> {
   const pods: Pod[] = [];
-  for (const market of day.markets) {
+  for (const market of config.day.markets) {
     pods.push({ name: market.signal, intraday: true, ...await dayPod(market, calendar) });
   }
+  return pods;
+}
+
+/** The desk with all its sources of profit, and each of them alone in the same account. */
+export async function simulateDesk() {
+  const { crypto } = config;
+  const hourly: Hourly = await loadHourly(crypto.pairs.map((p) => p.replace("/USD", "")), "2018-01", END.slice(0, 7));
+  const calendar = await loadCalendar(END);
+  const pods = await dayPods(calendar);
   const run = (shares: number[]) => together(hourly, pods, shares, calendar);
   const shares = [crypto.share, ...pods.map(() => 1)];
   return {

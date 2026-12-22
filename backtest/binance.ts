@@ -11,6 +11,8 @@ export interface Hourly {
   coins: string[];
   /** Start of each hour, in milliseconds. */
   time: number[];
+  /** Milliseconds from one price to the next, if it isn't an hour. */
+  step?: number;
   /** close[coin][hour], NaN before listing. */
   close: Float64Array[];
   volume: Float64Array[];

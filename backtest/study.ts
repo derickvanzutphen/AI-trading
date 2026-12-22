@@ -5,7 +5,7 @@ import { config } from "../src/config.ts";
 import { correlation } from "../src/core/analysis.ts";
 import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
 import type { Bar, Side } from "../src/core/intraday.ts";
-import { byPeriod, mean, median, sharpe, std, summarise } from "../src/core/stats.ts";
+import { mean, median, sharpe, std, summarise } from "../src/core/stats.ts";
 import { type Leg, signal as share } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
 import {
@@ -15,138 +15,18 @@ import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
 import { type DayResult, dayTrade, firstOf, madeUpFunds, realFunds } from "./daytrade.ts";
 import { type Market, simulate, type Strategy } from "./engine.ts";
+import {
+  add, annual, atRealCosts, byYear, compareWith, cut, describe, END, judge, percent, perYear, pods, realCosts, rows,
+  type Series, SPLIT, tally,
+} from "./judge.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
 import { stockMomentum } from "./momentum.ts";
-import { type Pod, size, together, volatility } from "./pods.ts";
-import { costOf, halfSpreads } from "./spreads.ts";
+import { size, together, volatility } from "./pods.ts";
 import { calm, isCompany, type StockRules } from "./stocks.ts";
 
-const END = "2026-11-30";
-const SPLIT = "2023";
 const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
-
-export interface Series { days: string[]; returns: number[]; exposure?: number[] }
-
-/** One line of the table on the website. */
-interface Row {
-  idea: number;
-  name: string;
-  /** Settings that were tried. They all count in the luck test. */
-  versions: number;
-  /** Return a year up to the end of 2022 and since then. For ideas 8 to 10, the change of the crypto pod's. */
-  early: number;
-  late: number;
-  sharpe: number | null;
-  /** The five pass marks, then the extra hurdles. Empty for ideas 8 to 10, which have one of their own. */
-  marks: boolean[];
-  passed: boolean;
-  /** Whether it joined the desk. */
-  used: boolean;
-}
-const rows: Row[] = [];
-/** The daily returns of ideas 1 to 7 and 11, by number. */
-const pods = new Map<number, Pod>();
-let versions = 0;
-/** Ideas up to this number are out of the market every night. */
-const INTRADAY = 4;
 const { bands, limits } = config;
-const percent = (x: number) => `${(100 * x).toFixed(1)}%`.padStart(7);
-
-const cut = (s: Series, from: string, to: string): Series => {
-  const at = s.days.flatMap((d, i) => (d >= from && d < to ? [i] : []));
-  return { days: at.map((i) => s.days[i]!), returns: at.map((i) => s.returns[i]!) };
-};
-const perYear = (s: Series) => s.days.length / ((Date.parse(s.days.at(-1)!) - Date.parse(s.days[0]!)) / DAY / 365.25);
-
-function describe(name: string, s: Series, note = "") {
-  versions++;
-  const part = (from: string, to: string) => {
-    const c = cut(s, from, to);
-    if (c.days.length < 60) return "       -     -";
-    const m = summarise(c.days, c.returns, perYear(c));
-    return `${percent(m.annual)} ${m.sharpe.toFixed(2).padStart(5)}`;
-  };
-  const m = summarise(s.days, s.returns, perYear(s));
-  console.log(name.padEnd(46), "all", part("2016", "2027"), "| to 2019", part("2016", "2020"), "| 2020-22",
-    part("2020", SPLIT), "| to 2022", part("2016", SPLIT), "| 2023-26", part(SPLIT, "2027"),
-    "| vol", percent(m.volatility), "fall", percent(m.maxDrawdown), note);
-}
-
-const byYear = (s: Series) => console.log("  by year", [...byPeriod(s.days, s.returns, 4)]
-  .map(([y, r]) => `${y} ${percent(r).trim()}`).join("  "));
-
-/** The cost of a trade in a fund by day, from real quotes. */
-async function realCosts(funds: readonly string[], from?: string) {
-  const half = await halfSpreads(funds, END, from);
-  for (const [fund, years] of half) {
-    console.log(`  half the spread of ${fund}:`, [...years].map(([y, h]) => `${y} ${(100 * h).toFixed(3)}%`).join("  "));
-  }
-  return costOf(half);
-}
-
-/** The extra hurdles, for the idea that was judged last. Its result at real costs replaces the first one. */
-function atRealCosts(s: Series, others: boolean[] = []) {
-  const row = rows.at(-1)!;
-  describe(`${row.idea} at measured costs`, s);
-  byYear(s);
-  const [early, late, ratio] = [annual(s, "2016", SPLIT), annual(s, SPLIT), sharpe(s.returns, perYear(s))];
-  row.marks.push(early > 0 && late > 0 && ratio >= 0.5, ...others);
-  row.passed = row.used = row.marks.every(Boolean);
-  Object.assign(row, { early, late, sharpe: ratio });
-  Object.assign(pods.get(row.idea)!, s);
-  console.log("  marks with the extra hurdles:", row.marks.map((m) => (m ? "pass" : "FAIL")).join(" "));
-}
-
-/** Two sources of profit in one account, each scaled to the same volatility. */
-function blend(a: Series, b: Series): Series {
-  const other = new Map(b.days.map((d, i) => [d, b.returns[i]!]));
-  const from = b.days[0]!;
-  const base = cut(a, from, "2027");
-  const daily = base.days.map((d) => other.get(d) ?? 0);
-  const [x, y] = [std(base.returns), std(daily)];
-  return { days: base.days, returns: base.returns.map((r, i) => 0.5 * r + (0.5 * daily[i]! * x) / y) };
-}
-
-const annual = (s: Series, from = "2016", to = "2027") => {
-  const c = cut(s, from, to);
-  return summarise(c.days, c.returns, perYear(c)).annual;
-};
-
-function add(row: Omit<Row, "versions" | "used">, repeats = 0) {
-  rows.push({ ...row, versions: versions - repeats, used: row.passed });
-  versions = 0;
-}
-
-function judge(name: string, main: Series, doubled: Series, near: Series[]) {
-  describe(name, main);
-  describe("  at double costs", doubled);
-  near.forEach((s, i) => { describe(`  main setting ${i ? "larger" : "smaller"}`, s); });
-  const s = (x: Series) => sharpe(x.returns, perYear(x));
-  const windows: [string, string][] = [["2016", SPLIT], [SPLIT, "2027"]];
-  const gains = windows.map(([f, t]) => annual(main, f, t));
-  const better = windows.map(([f, t]) => {
-    const both = cut(blend(desk, main), f, t);
-    const alone = cut(cut(desk, both.days[0]!, "2027"), f, t);
-    return [s(alone), s(both)] as const;
-  });
-  const aligned = blend(desk, main);
-  const other = new Map(main.days.map((d, i) => [d, main.returns[i]!]));
-  const marks = [
-    gains.every((g) => g > 0), s(main) >= 0.5, annual(doubled) > 0,
-    near.every((n) => s(n) >= s(main) / 2), better.every(([a, b]) => b > a),
-  ];
-  console.log("  marks", marks.map((m, i) => `${i + 1}:${m ? "pass" : "FAIL"}`).join(" "),
-    "| desk Sharpe with it", better.map(([a, b]) => `${a.toFixed(2)} to ${b.toFixed(2)}`).join(", then "),
-    "| correlation with crypto", correlation(cut(desk, aligned.days[0]!, "2027").returns, aligned.days.map((d) => other.get(d) ?? 0)).toFixed(2), "\n");
-  const idea = Number(name.split(" ")[0]);
-  // Doubling the costs isn't another version.
-  add({
-    idea, name: name.replace(/^\d+ /, ""), early: gains[0]!, late: gains[1]!, sharpe: s(main), marks,
-    passed: marks.every(Boolean),
-  }, 1);
-  pods.set(idea, { name, intraday: idea <= INTRADAY, days: main.days, returns: main.returns, exposure: main.exposure });
-}
 
 const only = new Set((process.argv[2] ?? "1,2,3,4,5,6,7,8,9,10,11").split(",").map(Number));
 const calendar = await loadCalendar(END);
@@ -154,9 +34,10 @@ const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
 const hourly = await loadHourly(COINS, "2018-01", "2026-11");
 const FROM = 365 * 24;
 const desk: Series = simulate(crypto.market(hourly), crypto.trend(hourly, config.crypto), { from: FROM, bands, limits });
+compareWith(desk);
 describe("The desk today", desk);
 console.log();
-versions = 0;
+tally.versions = 0;
 const coins = new Map<string, CoinMinutes>();
 if ([3, 8, 9].some((i) => only.has(i))) for (const c of COINS) coins.set(c, await loadCoin(c, "2018-01", "2026-11"));
 
@@ -192,7 +73,7 @@ for (const [id, name, ...symbols] of [
   atRealCosts(final, seen);
   console.log("  a year from rises", percent(mean(final.up) * 252), "and from falls", percent(mean(final.down) * 252));
   for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, run({ cost, delay }));
-  versions = 0;
+  tally.versions = 0;
   console.log();
 }
 
@@ -211,7 +92,7 @@ if (only.has(1) && only.has(2)) {
     controls.push({ market, free: annual(free), paid: annual(paid) });
   }
   console.log();
-  versions = 0;
+  tally.versions = 0;
 }
 
 if (only.has(3)) {
@@ -283,7 +164,7 @@ if (only.has(3)) {
   atRealCosts(whole, [follows]);
   console.log("  a year from rises", percent(mean(whole.up) * 252), "and from falls", percent(mean(whole.down) * 252));
   for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, variant("real", "Binance", { delay }, "2016"));
-  versions = 0;
+  tally.versions = 0;
 }
 
 if (only.has(4)) {
@@ -438,7 +319,7 @@ if (only.has(8)) {
     };
     const [early, late] = [by(2019, 2022), by(2023, 2026)];
     console.log(`8 wait ${wait} minutes:`.padEnd(22), "to 2022", early.text, "| 2023-26", late.text);
-    versions++;
+    tally.versions++;
     if (wait === 15) chosen = [early.saves, late.saves];
   }
   add({
@@ -560,13 +441,13 @@ if (only.has(11)) {
   describe("11 every week", stockMomentum(table, rules, above, 0.001, { every: "week" }));
   describe("11 hold 50", test({ hold: 50 }));
   // Owning the whole list should look like the stock market. If it doesn't, the test is broken.
-  const count = versions;
+  const count = tally.versions;
   for (const universe of [1000, 100]) {
     describe(`  check: own all ${universe}`, stockMomentum(table, { ...rules, universe }, () => true, 0.001, { everything: true }));
   }
   const market = closes.map((c, i) => (i ? c / closes[i - 1]! - 1 : 0));
   describe("  check: the S&P 500 fund", { days: main.days, returns: market.slice(-main.days.length) });
-  versions = count;
+  tally.versions = count;
   judge("11 Buy the strongest stocks", main, test({}, 0.002), [test({ from: 189 }), test({ from: 315 })]);
   console.log("turnover a year", main.turnover.toFixed(1), "| ended by delisting", main.delisted.join(", "));
   console.log("biggest days", main.jumps.map((j) => `${j.symbol} ${j.day} ${percent(j.move).trim()}`).join(", "));
