@@ -23,6 +23,22 @@ const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 
 export interface Series { days: string[]; returns: number[]; exposure?: number[] }
+
+/** One line of the table on the website. */
+interface Row {
+  idea: number;
+  name: string;
+  /** Settings that were tried. They all count in the luck test. */
+  versions: number;
+  /** Return a year up to the end of 2022 and since then. For ideas 8 to 10, the change of the crypto pod's. */
+  early: number;
+  late: number;
+  sharpe: number | null;
+  marks: boolean[];
+  passed: boolean;
+}
+const rows: Row[] = [];
+let versions = 0;
 /** Ideas that are out of the market every night. */
 const INTRADAY = /^[1-4] /;
 const { bands, limits } = config;
@@ -35,6 +51,7 @@ const cut = (s: Series, from: string, to: string): Series => {
 const perYear = (s: Series) => s.days.length / ((Date.parse(s.days.at(-1)!) - Date.parse(s.days[0]!)) / DAY / 365.25);
 
 function describe(name: string, s: Series, note = "") {
+  versions++;
   const part = (from: string, to: string) => {
     const c = cut(s, from, to);
     if (c.days.length < 60) return "       -     -";
@@ -57,13 +74,23 @@ function blend(a: Series, b: Series): Series {
   return { days: base.days, returns: base.returns.map((r, i) => 0.5 * r + (0.5 * daily[i]! * x) / y) };
 }
 
+const annual = (s: Series, from = "2016", to = "2027") => {
+  const c = cut(s, from, to);
+  return summarise(c.days, c.returns, perYear(c)).annual;
+};
+
+function add(row: Omit<Row, "versions">, repeats = 0) {
+  rows.push({ ...row, versions: versions - repeats });
+  versions = 0;
+}
+
 async function judge(name: string, main: Series, doubled: Series, near: Series[]) {
   describe(name, main);
   describe("  at double costs", doubled);
   near.forEach((s, i) => { describe(`  main setting ${i ? "larger" : "smaller"}`, s); });
   const s = (x: Series) => sharpe(x.returns, perYear(x));
   const windows: [string, string][] = [["2016", SPLIT], [SPLIT, "2027"]];
-  const gains = windows.map(([f, t]) => summarise(cut(main, f, t).days, cut(main, f, t).returns, perYear(cut(main, f, t))).annual);
+  const gains = windows.map(([f, t]) => annual(main, f, t));
   const better = windows.map(([f, t]) => {
     const both = cut(blend(desk, main), f, t);
     const alone = cut(cut(desk, both.days[0]!, "2027"), f, t);
@@ -72,12 +99,17 @@ async function judge(name: string, main: Series, doubled: Series, near: Series[]
   const aligned = blend(desk, main);
   const other = new Map(main.days.map((d, i) => [d, main.returns[i]!]));
   const marks = [
-    gains.every((g) => g > 0), s(main) >= 0.5, summarise(doubled.days, doubled.returns, perYear(doubled)).annual > 0,
+    gains.every((g) => g > 0), s(main) >= 0.5, annual(doubled) > 0,
     near.every((n) => s(n) >= s(main) / 2), better.every(([a, b]) => b > a),
   ];
   console.log("  marks", marks.map((m, i) => `${i + 1}:${m ? "pass" : "FAIL"}`).join(" "),
     "| desk Sharpe with it", better.map(([a, b]) => `${a.toFixed(2)} to ${b.toFixed(2)}`).join(", then "),
     "| correlation with crypto", correlation(cut(desk, aligned.days[0]!, "2027").returns, aligned.days.map((d) => other.get(d) ?? 0)).toFixed(2), "\n");
+  // Doubling the costs isn't another version.
+  add({
+    idea: Number(name.split(" ")[0]), name: name.replace(/^\d+ /, ""), early: gains[0]!, late: gains[1]!,
+    sharpe: s(main), marks, passed: marks.every(Boolean),
+  }, 1);
   const { days, returns, exposure } = main;
   await writeFile(`data/ideas/${name.replace(/\W+/g, "-")}.json`,
     JSON.stringify({ name, passed: marks.every(Boolean), intraday: INTRADAY.test(name), days, returns, exposure }));
@@ -92,6 +124,7 @@ const FROM = 365 * 24;
 const desk: Series = simulate(crypto.market(hourly), crypto.trend(hourly, config.crypto), { from: FROM, bands, limits });
 describe("The desk today", desk);
 console.log();
+versions = 0;
 const coins = new Map<string, CoinMinutes>();
 if ([3, 8, 9].some((i) => only.has(i))) for (const c of COINS) coins.set(c, await loadCoin(c, "2018-01", "2026-11"));
 
@@ -116,6 +149,24 @@ for (const [id, name, ...symbols] of [
     cost: (day: string, side: -1 | 0 | 1) => half.get(symbols[side === 1 ? 1 : 2])!.get(day.slice(0, 4))! + 0.0001,
   }));
   console.log();
+}
+
+/** The same rules on markets without big leveraged funds, where ideas 1 and 2 should not work. */
+const controls: { market: string; free: number; paid: number }[] = [];
+if (only.has(1) && only.has(2)) {
+  const markets = {
+    QQQ: "Nasdaq-100", SOXX: "Chip stocks", SPY: "S&P 500", IWM: "Small companies", XLE: "Energy stocks",
+    EEM: "Emerging markets", FXI: "China", TLT: "US bonds", GLD: "Gold", SLV: "Silver", USO: "Oil", UNG: "Gas",
+  };
+  for (const [symbol, market] of Object.entries(markets)) {
+    const signal = sessions((await loadMinutes([symbol], END))[0]!, calendar);
+    const run = (cost?: number) => dayTrade(signal, madeUpFunds(signal, 3), config.day, cost === undefined ? {} : { cost });
+    const [free, paid] = [run(0), run()];
+    describe(`  control: ${market}`, paid, `Sharpe before costs ${sharpe(free.returns, 252).toFixed(2)}`);
+    controls.push({ market, free: annual(free), paid: annual(paid) });
+  }
+  console.log();
+  versions = 0;
 }
 
 if (only.has(3)) {
@@ -261,8 +312,9 @@ if (only.has(8)) {
     from: FROM, bands, limits,
     onTrade: (t, i, side, size) => orders.push({ t, coin: COINS[i]!, side: side === "buy" ? 1 : -1, size }),
   });
+  let chosen: [number, number] = [0, 0];
   for (const wait of [5, 15, 30, 60]) {
-    const rows = orders.map(({ t, coin, side, size }) => {
+    const fills = orders.map(({ t, coin, side, size }) => {
       const m = coins.get(coin)!;
       const h = half[coin]!;
       const at = (hourly.time[t]! + 60 * MINUTE - m.start) / MINUTE;
@@ -278,15 +330,23 @@ if (only.has(8)) {
       return { size, now: h + 0.0025, cost, filled, year: new Date(hourly.time[t]!).getUTCFullYear() };
     });
     const by = (from: number, to: number) => {
-      const r = rows.filter((x) => x.year >= from && x.year <= to);
+      const r = fills.filter((x) => x.year >= from && x.year <= to);
       const total = r.reduce((s, x) => s + x.size, 0);
       const weighted = (f: (x: (typeof r)[number]) => number) => r.reduce((s, x) => s + f(x) * x.size, 0) / total;
       const years = to - from + 1;
-      return `cost now ${(1e4 * weighted((x) => x.now)).toFixed(1)}bp, waiting ${(1e4 * weighted((x) => x.cost)).toFixed(1)}bp, ` +
-        `filled ${percent(weighted((x) => Number(x.filled)))}, saves ${percent((weighted((x) => x.now - x.cost) * total) / years)} a year`;
+      const saves = (weighted((x) => x.now - x.cost) * total) / years;
+      return { saves, text: `cost now ${(1e4 * weighted((x) => x.now)).toFixed(1)}bp, waiting ${(1e4 * weighted((x) => x.cost)).toFixed(1)}bp, ` +
+        `filled ${percent(weighted((x) => Number(x.filled)))}, saves ${percent(saves)} a year` };
     };
-    console.log(`8 wait ${wait} minutes:`.padEnd(22), "to 2022", by(2019, 2022), "| 2023-26", by(2023, 2026));
+    const [early, late] = [by(2019, 2022), by(2023, 2026)];
+    console.log(`8 wait ${wait} minutes:`.padEnd(22), "to 2022", early.text, "| 2023-26", late.text);
+    versions++;
+    if (wait === 15) chosen = [early.saves, late.saves];
   }
+  add({
+    idea: 8, name: "Cheaper crypto orders", early: chosen[0], late: chosen[1], sharpe: null, marks: [],
+    passed: chosen.every((x) => x > 0),
+  });
   console.log();
 }
 
@@ -317,6 +377,10 @@ if (only.has(9)) {
   describe("9 what the coins earn in US hours", inside, "(positive means skipping them costs money)");
   describe("9 Bitcoin itself in US hours", plain);
   describe("9 gain from skipping US hours, after costs", paid);
+  const [early, late] = [annual(paid, "2016", SPLIT), annual(paid, SPLIT)];
+  add({
+    idea: 9, name: "Crypto outside US hours only", early, late, sharpe: null, marks: [], passed: early > 0 && late > 0,
+  }, 2);
   console.log();
 }
 
@@ -363,8 +427,14 @@ if (only.has(10)) {
     };
   };
   describe("10 the falling side alone", simulate(market, twoWay("short only"), { from: FROM, bands }));
-  describe("10 both directions, netted", simulate(market, twoWay("net"), { from: FROM, bands, limits }));
+  const both = simulate(market, twoWay("net"), { from: FROM, bands, limits });
+  describe("10 both directions, netted", both);
   describe("10 for comparison, the desk today", desk);
+  const [early, late] = [[SPLIT, "2016"], ["2027", SPLIT]].map(([to, from]) => annual(both, from, to) - annual(desk, from, to));
+  add({
+    idea: 10, name: "Bet on falling crypto", early: early!, late: late!, sharpe: null, marks: [],
+    passed: early! > 0 && late! > 0,
+  }, 1);
   console.log();
 }
 
@@ -390,6 +460,12 @@ if (only.has(11)) {
   describe("11 every week", stockMomentum(table, rules, above, 0.001, "week"));
   describe("11 hold 50", test({ hold: 50 }));
   await judge("11 Buy the strongest stocks", main, test({}, 0.002), [test({ from: 189 }), test({ from: 315 })]);
-  console.log("turnover a year", main.turnover.toFixed(1), "| ended by delisting", main.delisted);
+  console.log("turnover a year", main.turnover.toFixed(1), "| ended by delisting", main.delisted.join(", "));
+  console.log("biggest days", main.jumps.map((j) => `${j.symbol} ${j.day} ${percent(j.move).trim()}`).join(", "));
   for (const [d, p] of [...main.picks].filter((_, i) => i % 6 === 0)) console.log(d, p.join(" "));
+}
+
+if (only.size === 11) {
+  await writeFile("site/data/study.json", `${JSON.stringify({ ideas: rows, controls }, (_, v: unknown) =>
+    typeof v === "number" ? Number(v.toPrecision(4)) : v, 1)}\n`);
 }

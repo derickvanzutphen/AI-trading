@@ -3,7 +3,7 @@
 import { config } from "../src/config.ts";
 import { calm, isCompany } from "../src/core/stocks.ts";
 import { listings, loadCalendar, loadDaily, loadMinutes, loadTable, sessions, type Table } from "./alpaca.ts";
-import { loadHourly } from "./binance.ts";
+import { type Hourly, loadHourly } from "./binance.ts";
 import { type DayResult, dayTrade, realFunds } from "./daytrade.ts";
 import type { Result } from "./engine.ts";
 import { stockMomentum, type StockResult } from "./momentum.ts";
@@ -45,7 +45,14 @@ export async function stockPod(calendar: Calendar, cost = STOCK_COST): Promise<S
   return stockMomentum(table, config.stocks, up, cost);
 }
 
-export interface Desk { result: Result; pods: Pod[]; calendar: Calendar }
+export interface Desk {
+  result: Result;
+  /** Every pod besides crypto, and the share of each, with crypto first. */
+  pods: Pod[];
+  shares: number[];
+  hourly: Hourly;
+  calendar: Calendar;
+}
 
 export async function simulateDesk(): Promise<Desk> {
   const hourly = await loadHourly(config.crypto.pairs.map((p) => p.replace("/USD", "")), "2018-01", END.slice(0, 7));
@@ -62,5 +69,5 @@ export async function simulateDesk(): Promise<Desk> {
     pods.push({ name: "Strongest stocks", ...await stockPod(calendar) });
     shares.push(config.stocks.share);
   }
-  return { result: together(hourly, pods, shares, calendar), pods, calendar };
+  return { result: together(hourly, pods, shares, calendar), pods, shares, hourly, calendar };
 }

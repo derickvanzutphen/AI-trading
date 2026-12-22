@@ -12,7 +12,9 @@ export interface StockResult {
   turnover: number;
   picks: Map<string, string[]>;
   /** Positions that ended because the company stopped trading. */
-  delisted: number;
+  delisted: string[];
+  /** The biggest moves in one day of a stock that was held, to check the prices by hand. */
+  jumps: { day: string; symbol: string; move: number }[];
 }
 
 /** Trading days that count as the last three months. */
@@ -44,7 +46,7 @@ export function stockMomentum(
   const week = (day: string) => Math.floor((Date.parse(day) / 86_400_000 + 3) / 7);
   const last = (d: number) => d + 1 < n && (every === "month"
     ? t.days[d]!.slice(0, 7) !== t.days[d + 1]!.slice(0, 7) : week(t.days[d]!) !== week(t.days[d + 1]!));
-  const out: StockResult = { days: [], returns: [], exposure: [], turnover: 0, picks: new Map(), delisted: 0 };
+  const out: StockResult = { days: [], returns: [], exposure: [], turnover: 0, picks: new Map(), delisted: [], jumps: [] };
   let units = new Map<number, number>();
   let cash = 1;
   let previous = 1;
@@ -76,6 +78,8 @@ export function stockMomentum(
     let equity = cash;
     for (const [s, u] of units) {
       const p = t.close[s]![d]!;
+      const move = p / t.close[s]![d - 1]! - 1;
+      if (Math.abs(move) > 0.35) out.jumps.push({ day: t.days[d]!, symbol: t.symbols[s]!, move });
       if (!Number.isNaN(p)) price.set(s, p);
       equity += value(s, u);
     }
@@ -86,7 +90,7 @@ export function stockMomentum(
       if (gone) {
         cash += value(s, u);
         units.delete(s);
-        out.delisted++;
+        out.delisted.push(`${t.symbols[s]} ${t.days[d]}`);
       }
     }
     out.days.push(t.days[d]!);
