@@ -35,6 +35,8 @@ export interface Options {
   from: number;
   bands: Bands;
   limits?: Limits;
+  /** Called for every trade, with its size as a share of the account. */
+  onTrade?: (step: number, symbol: number, side: "buy" | "sell", size: number) => void;
 }
 
 export function simulate(market: Market, strategy: Strategy, options: Options): Result {
@@ -85,6 +87,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
       units.set(order.symbol, order.close
         ? 0 : (units.get(order.symbol) ?? 0) + (buying ? value : -value) / price[i]!);
       trades++;
+      options.onTrade?.(t, i, order.side, value / equity);
       turnover += value / equity;
       costs += fee / equity;
     }

@@ -1,0 +1,37 @@
+name: Explore
+
+on:
+  push:
+    branches: [research]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: explore
+  cancel-in-progress: true
+
+jobs:
+  ideas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      NODE_OPTIONS: --max-old-space-size=6000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: data
+          key: prices-${{ github.run_id }}
+          restore-keys: prices-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: bash backtest/explore.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always()
+        with:
+          path: data
+          key: prices-${{ github.run_id }}

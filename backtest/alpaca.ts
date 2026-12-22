@@ -19,6 +19,8 @@ interface RawBar { t: string; o: number; h: number; l: number; c: number; vw: nu
 
 interface Page { bars: Record<string, RawBar[]> | null; next_page_token: string | null }
 
+export interface Asset { symbol: string; name: string; exchange: string; status: string; tradable: boolean }
+
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 let slot = 0;
 
@@ -36,6 +38,13 @@ async function get<T>(url: string, query: Record<string, string>): Promise<T> {
     }).catch((error: unknown) => error as Error);
     if (r instanceof Response && r.ok) return await r.json() as T;
     const problem = r instanceof Response ? `${r.status} ${(await r.text()).slice(0, 200)}` : r.message;
+    // One unknown symbol spoils the whole request, so ask again without it.
+    const unknown = /invalid symbol: ([^\s"]+)/.exec(problem)?.[1];
+    const left = query["symbols"]?.split(",").filter((s) => s !== unknown) ?? [];
+    if (unknown && left.length) {
+      query = { ...query, symbols: left.join(",") };
+      continue;
+    }
     if (attempt === 6 || (r instanceof Response && r.status !== 429 && r.status < 500)) {
       throw new Error(`Alpaca: ${problem}`);
     }
@@ -112,6 +121,85 @@ export async function loadMinutes(symbols: readonly string[], end: string): Prom
     }
     return { symbol, rows };
   });
+}
+
+const COMPANY = /^[A-Z]{1,5}(\.[A-Z])?$/;
+const NOT_A_COMPANY = new RegExp("\\b(ETF|ETN|ETP|Fund|Funds|Trust|Notes?|Warrants?|Units?|Rights?|Preferred|Pfd|" +
+  "iShares|ProShares|Direxion|SPDR|Vanguard|Invesco|WisdomTree|Global X|First Trust|VanEck|GraniteShares|" +
+  "Bond|Index|Acquisition|Debentures?|Series [A-Z])\\b", "i");
+
+/** Every company that traded on a big US exchange, including those that were later delisted. */
+export async function companies(): Promise<Asset[]> {
+  await mkdir(DIR, { recursive: true });
+  const file = `${DIR}/assets.json`;
+  let all: Asset[];
+  try {
+    all = JSON.parse(await readFile(file, "utf8")) as Asset[];
+  } catch {
+    const lists = await Promise.all(["active", "inactive"].map((status) => get<Asset[]>(
+      "https://paper-api.alpaca.markets/v2/assets", { status, asset_class: "us_equity" })));
+    all = lists.flat().map(({ symbol, name, exchange, status, tradable }) =>
+      ({ symbol, name, exchange, status, tradable }));
+    await writeFile(file, JSON.stringify(all));
+  }
+  return all;
+}
+
+export const isCompany = (a: Asset): boolean => ["NYSE", "NASDAQ", "AMEX"].includes(a.exchange) &&
+  COMPANY.test(a.symbol) && !NOT_A_COMPANY.test(a.name);
+
+export interface Table {
+  symbols: string[];
+  days: string[];
+  /** open[symbol][day], NaN when it didn't trade. */
+  open: Float32Array[];
+  close: Float32Array[];
+  /** Dollars traded, zero when it didn't trade. */
+  dollars: Float32Array[];
+}
+
+/** Daily prices of thousands of symbols, side by side. */
+export async function loadTable(symbols: readonly string[], days: readonly string[], end: string): Promise<Table> {
+  await mkdir(`${DIR}/daily`, { recursive: true });
+  const at = new Map(days.map((d, i) => [d, i]));
+  const batches: string[][] = [];
+  for (let i = 0; i < symbols.length; i += 60) batches.push(symbols.slice(i, i + 60));
+  const found = new Map<string, Float32Array[]>();
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let batch = batches.pop(); batch; batch = batches.pop()) {
+      const file = `${DIR}/daily/${batch[0]}-${batch.at(-1)}-${batch.length}-${end}`;
+      let names: [string, number][];
+      let values: Float32Array;
+      try {
+        names = JSON.parse(await readFile(`${file}.json`, "utf8")) as [string, number][];
+        const raw = await readFile(`${file}.bin`);
+        values = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+      } catch {
+        const rows = [...await bars(batch, "1Day", `${FIRST_YEAR}-01-01`, end)].map(([s, r]) => [s, r.flatMap((b) => {
+          const d = at.get(b.t.slice(0, 10));
+          return d === undefined ? [] : [d, b.o, b.c, b.vw * b.v];
+        })] as const);
+        names = rows.map(([s, r]) => [s, r.length]);
+        values = Float32Array.from(rows.flatMap(([, r]) => r));
+        await writeFile(`${file}.bin`, new Uint8Array(values.buffer));
+        await writeFile(`${file}.json`, JSON.stringify(names));
+      }
+      let from = 0;
+      for (const [s, length] of names) {
+        const r = values.subarray(from, from + length);
+        from += length;
+        if (!length) continue;
+        const columns = [NaN, NaN, 0].map((blank) => new Float32Array(days.length).fill(blank));
+        for (let i = 0; i < length; i += 4) columns.forEach((c, j) => { c[r[i]!] = r[i + 1 + j]!; });
+        found.set(s, columns);
+      }
+    }
+  }));
+  const names = [...found.keys()].sort();
+  return {
+    symbols: names, days: [...days], open: names.map((s) => found.get(s)![0]!),
+    close: names.map((s) => found.get(s)![1]!), dollars: names.map((s) => found.get(s)![2]!),
+  };
 }
 
 /** Daily closes, adjusted for splits and dividends, keyed by day. */
