@@ -56,15 +56,17 @@ export function dayTrade(signal: Session[], fund: Fund, market: Pick<DayMarket, 
   delay?: number;
   /** Half-hour bars from another source than the signal's own minutes, day by day. */
   bars?: Bar[][];
+  /** The same for the day that is traded, when only the days before it come from `bars`. */
+  today?: Bar[][];
 } = {}): DayResult {
-  const { cost = COST, width = 1, delay = 1, bars = signal.map(halfHours) } = options;
+  const { cost = COST, width = 1, delay = 1, bars = signal.map(halfHours), today: live = bars } = options;
   const price = typeof cost === "number" ? () => cost : cost;
   const out: DayResult = { days: [], returns: [], exposure: [], up: [], down: [], trades: 0 };
   for (let d = NOISE_DAYS + 1; d < signal.length; d++) {
     const setup = prepare(bars.slice(d - NOISE_DAYS - 1, d).flat(), NOISE_DAYS, market);
     if (!setup) continue;
     for (const mark of Object.keys(setup.moves)) setup.moves[mark]! *= width;
-    const today = bars[d]!;
+    const today = live[d]!;
     const end = signal[d]!.length - EXIT;
     const gains = { [-1]: 0, [1]: 0 } as Record<Side, number>;
     let side: Side = 0;

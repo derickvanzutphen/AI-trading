@@ -196,21 +196,26 @@ export async function loadTable(symbols: readonly string[], days: readonly strin
   };
 }
 
-/** Half-hour bars of a coin from Alpaca's own market in US hours, keyed by day. */
-export async function loadCoinBars(
-  pair: string, from: string, end: string, calendar: ReadonlyMap<string, number>,
+/**
+ * Half-hour bars in US hours as the live desk sees them, keyed by day. Coins trade on Alpaca's own
+ * market, and today's prices of funds come from IEX, the one exchange the free plan shows live.
+ */
+export async function loadLiveBars(
+  symbol: string, from: string, end: string, calendar: ReadonlyMap<string, number>,
 ): Promise<Map<string, Bar[]>> {
   await mkdir(DIR, { recursive: true });
-  const file = `${DIR}/${pair.replace("/", "")}-30min-${from}-${end}.json`;
+  const coin = symbol.includes("/");
+  const file = `${DIR}/${symbol.replace("/", "")}-30min-${from}-${end}.json`;
   let raw: RawBar[] = [];
   try {
     raw = JSON.parse(await readFile(file, "utf8")) as RawBar[];
   } catch {
     for (let token: string | null = ""; token !== null;) {
-      const page: Page = await get<Page>("https://data.alpaca.markets/v1beta3/crypto/us/bars", {
-        symbols: pair, timeframe: "30Min", start: from, end, limit: "10000", ...(token && { page_token: token }),
+      const page: Page = await get<Page>(`https://data.alpaca.markets/${coin ? "v1beta3/crypto/us" : "v2/stocks"}/bars`, {
+        symbols: symbol, timeframe: "30Min", start: from, end, limit: "10000",
+        ...(!coin && { feed: "iex", adjustment: "all" }), ...(token && { page_token: token }),
       });
-      raw.push(...page.bars?.[pair] ?? []);
+      raw.push(...page.bars?.[symbol] ?? []);
       token = page.next_page_token;
     }
     await writeFile(file, JSON.stringify(raw));

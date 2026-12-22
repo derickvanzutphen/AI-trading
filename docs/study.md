@@ -49,6 +49,7 @@ Ideas 8 to 10 change the crypto pod itself. They are used only if they raise its
 
 - **Real spreads.** Half the bid-ask spread of each fund is measured from historical quotes, year by year, and 0.01% is added for slippage. At that cost, marks 1 and 2 must still hold.
 - **Real funds.** Idea 3 uses made-up funds, because the real ones only started in 2023 and 2024. From the day that all of them trade, the real funds must make money with a Sharpe ratio of at least 0.5, with Alpaca's own coin prices as the signal, because those are what the live desk sees. Of two funds that do the same job, the one with the smaller spread is used.
+- **Live prices.** On the free plan, the desk sees today's price of a fund on one exchange, IEX, and not on the whole market. Idea 1 is tested again with IEX's own prices for the day it trades, from the first day that Alpaca has them. It must make money with a Sharpe ratio of at least 0.5. This hurdle was added last, when idea 1 had passed all the others.
 - **Settled cash.** Alpaca sells coins only for settled money, and the money from a fund sale settles on the next trading day. The combined desk is simulated with that rule.
 
 Every accepted idea then gets the same amount of risk. The total is set so that the desk swings as much as it does today, without borrowing. If that desk doesn't beat the current one in both periods, nothing changes. Every version counts in the luck test.

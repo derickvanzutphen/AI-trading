@@ -9,7 +9,7 @@ import { byPeriod, mean, median, sharpe, std, summarise } from "../src/core/stat
 import { type Leg, signal as share } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
 import {
-  listings, loadCalendar, loadCoinBars, loadDaily, loadMinutes, loadTable, type Session, sessions,
+  listings, loadCalendar, loadDaily, loadLiveBars, loadMinutes, loadTable, type Session, sessions,
 } from "./alpaca.ts";
 import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
@@ -175,7 +175,21 @@ for (const [id, name, ...symbols] of [
   const real = await realCosts(symbols.slice(1));
   const cost = (day: string, side: Side) => real(symbols[side === 1 ? 1 : 2], day);
   const final = run({ cost });
-  atRealCosts(final);
+  const seen: boolean[] = [];
+  if (id === 1) {
+    const iex = await loadLiveBars(symbols[0], "2016-01-01", END, calendar);
+    const [began] = iex.keys();
+    const live = cut(run({ cost, today: signal!.map((s) => iex.get(s.day) ?? []) }), began!, "2027");
+    const whole = cut(final, began!, "2027");
+    describe(`1 since ${began}, today's prices from the whole market`, whole);
+    describe(`1 since ${began}, today's prices from IEX`, live);
+    byYear(live);
+    const due = signal!.filter((s) => s.day >= began!).reduce((n, s) => n + s.length / 30, 0);
+    console.log("  daily returns correlate", correlation(whole.returns, live.returns).toFixed(2),
+      "| half hours without a price on IEX:", due - [...iex.values()].flat().length, "of", due);
+    seen.push(annual(live) > 0 && sharpe(live.returns, perYear(live)) >= 0.5);
+  }
+  atRealCosts(final, seen);
   console.log("  a year from rises", percent(mean(final.up) * 252), "and from falls", percent(mean(final.down) * 252));
   for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, run({ cost, delay }));
   versions = 0;
@@ -255,7 +269,7 @@ if (only.has(3)) {
   };
   const alpaca = new Map<string, Map<string, Bar[]>>();
   const early = new Date(Date.parse(began) - 40 * DAY).toISOString().slice(0, 10);
-  for (const c of ["BTC", "ETH"]) alpaca.set(c, await loadCoinBars(`${c}/USD`, early, END, calendar));
+  for (const c of ["BTC", "ETH"]) alpaca.set(c, await loadLiveBars(`${c}/USD`, early, END, calendar));
   const empty = [...alpaca.get("BTC")!.values()].flat().filter((b) => !b.volume).length;
   console.log("  half hours without a single Bitcoin trade on Alpaca:", empty, "of", [...alpaca.get("BTC")!.values()].flat().length);
   describe("3 since the real funds: made-up funds, Binance", variant("made up", "Binance"));
