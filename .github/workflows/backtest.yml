@@ -1,0 +1,54 @@
+name: Backtest
+
+# Reruns the whole study when the rules change, and commits what it finds.
+on:
+  push:
+    branches: [main]
+    paths: [src/config.ts, "src/core/**", "backtest/**", .github/workflows/backtest.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: data
+          key: prices-${{ github.run_id }}
+          restore-keys: |
+            prices-
+            binance-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Try every version
+        run: |
+          node backtest/trials.ts trend
+          node backtest/trials.ts costs
+          node backtest/trials.ts learning24 > day.log & first=$!
+          node backtest/trials.ts learning72 > three.log & second=$!
+          wait $first; wait $second
+          cat day.log three.log; rm day.log three.log
+      - name: Test the desk as configured
+        run: node backtest/run.ts
+      - name: Test the Nasdaq pod
+        run: node backtest/stocks.ts
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      - name: Save the results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data
+          git diff --cached --quiet || git commit -m "Update backtest results"
+          git push

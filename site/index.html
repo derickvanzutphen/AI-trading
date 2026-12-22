@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Nightdesk</title>
+<meta name="description" content="A trading bot that runs day and night on real prices with fake money. High risk, hard limits, every loss public.">
+<meta property="og:title" content="Nightdesk">
+<meta property="og:description" content="A trading bot that runs day and night on real prices with fake money. High risk, hard limits, every loss public.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/libre-franklin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header class="band mast">
+  <a href="./">Nightdesk</a>
+  <nav><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#limits">Risk limits</a><a href="#evidence">Evidence</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
+</header>
+<main>
+  <section class="band lead">
+    <p id="notice" class="notice" hidden></p>
+    <h1 id="headline">A trading desk that never sleeps</h1>
+    <p class="intro">This bot trades fake money on real, live prices, every hour of every day. It takes big risks on purpose, inside limits it can’t break. Every loss stays on this page.</p>
+    <p id="pulse" class="pulse" hidden></p>
+    <div id="live" hidden>
+      <div class="switch" role="group" aria-label="Period">
+        <button type="button" id="all" aria-pressed="true">Since the start</button><button type="button" id="day" aria-pressed="false">Last 24 hours</button>
+      </div>
+      <figure>
+        <figcaption id="race-title">Gain or loss since the start</figcaption>
+        <div id="race" class="chart" role="img" aria-labelledby="race-title"></div>
+      </figure>
+      <dl id="figures" class="figures"></dl>
+    </div>
+  </section>
+
+  <section class="band tint" id="holdings" hidden>
+    <h2 id="holdings-title">What it holds now</h2>
+    <ul id="coins" class="coins"></ul>
+    <p class="note">Each square is one trend, from the last 5 days up to the last 360. A filled square is a trend the bot is riding. More filled squares mean a bigger position.</p>
+  </section>
+
+  <section class="band" id="limits">
+    <h2>The limits it can’t break</h2>
+    <p class="intro">The risk manager sits between the strategies and the broker. It checks the account every minute and can only make positions smaller.</p>
+    <div id="meters" class="meters"></div>
+  </section>
+
+  <section class="band tint" id="evidence">
+    <h2 id="evidence-title">What history says</h2>
+    <div class="split">
+      <p id="story"></p>
+      <p id="doubt"></p>
+    </div>
+    <figure>
+      <figcaption id="growth-title">Growth of $1 in the backtest, after costs. Each step up the side is a multiple, not an amount.</figcaption>
+      <div id="growth" class="chart" role="img" aria-labelledby="growth-title"></div>
+    </figure>
+    <div class="scroll"><table id="years"></table></div>
+  </section>
+
+  <section class="band">
+    <h2>More risk stops paying</h2>
+    <div class="split">
+      <div>
+        <p id="risk-story"></p>
+        <p>Big positions lose more in each fall, and it takes a bigger gain to climb back. Past a point, the falls eat the extra profit. The desk runs at 100%.</p>
+      </div>
+      <figure>
+        <figcaption>Backtest by the yearly volatility each coin is sized for</figcaption>
+        <div id="dial" class="pairs"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band tint">
+    <h2>Why it doesn’t day trade crypto</h2>
+    <div class="split">
+      <div>
+        <p id="cost-story"></p>
+        <p>So the desk trades crypto rarely, when a trend starts or ends. Day trading is left to US funds, where trades are free of commission. That part switches on once it has passed the same tests.</p>
+      </div>
+      <figure>
+        <figcaption>Yearly return of four fast crypto strategies</figcaption>
+        <div id="costs" class="pairs"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>How bad it could get</h2>
+    <div class="split">
+      <div>
+        <p id="future-story"></p>
+        <table id="falls"></table>
+      </div>
+      <div>
+        <h3>In past crashes</h3>
+        <div class="scroll"><table id="stress"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band tint">
+    <h2>Skill or luck?</h2>
+    <div class="split">
+      <p id="luck-story"></p>
+      <p>That is why the live record matters more than the backtest. The rules were fixed before the first live trade, and any change to them is dated in the public git history.</p>
+    </div>
+    <details><summary>Every version that was tried</summary><div class="scroll"><table id="trials"></table></div></details>
+  </section>
+
+  <section class="band" id="log" hidden>
+    <h2>Latest trades</h2>
+    <div class="scroll"><table id="trades"></table></div>
+    <h3 class="gap">What the risk manager and the machinery reported</h3>
+    <ul id="events" class="events"></ul>
+  </section>
+</main>
+<footer class="band foot">
+  <p>Paper trading only. No real money is involved, and nothing here is investment advice.</p>
+  <p>Live prices and paper trades come from Alpaca. Backtest prices come from Binance’s public archive. Neither is republished here.</p>
+</footer>
+</body>
+</html>

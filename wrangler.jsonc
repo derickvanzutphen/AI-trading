@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nightdesk",
+  "main": "src/live/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // Every minute of every day.
+  "triggers": { "crons": ["* * * * *"] },
+  "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "TradingDesk" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TradingDesk"] }],
+  "assets": { "directory": "site" },
+  // Secrets and PAUSED are set in the Cloudflare dashboard and must survive a deploy.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

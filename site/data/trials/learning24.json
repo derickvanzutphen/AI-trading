@@ -1,0 +1,46 @@
+[
+ {
+  "group": "Machine learning",
+  "name": "24-hour model on its own",
+  "annual": 0.3551,
+  "since2022": -0.09203,
+  "volatility": 0.7371,
+  "sharpe": 0.785,
+  "drawdown": -0.7841,
+  "trades": 514,
+  "costs": 0.5813
+ },
+ {
+  "group": "Machine learning",
+  "name": "Trend alone, same period",
+  "annual": 0.3912,
+  "since2022": 0.174,
+  "volatility": 0.3445,
+  "sharpe": 1.13,
+  "drawdown": -0.4545,
+  "trades": 577.8,
+  "costs": 0.06661
+ },
+ {
+  "group": "Machine learning",
+  "name": "Trend tilted by the 24-hour model's rank",
+  "annual": 0.2906,
+  "since2022": 0.04244,
+  "volatility": 0.3496,
+  "sharpe": 0.9035,
+  "drawdown": -0.5239,
+  "trades": 1378,
+  "costs": 0.1956
+ },
+ {
+  "group": "Machine learning",
+  "name": "Trend tilted by the 24-hour model's sign",
+  "annual": 0.2759,
+  "since2022": 0.05511,
+  "volatility": 0.3257,
+  "sharpe": 0.9095,
+  "drawdown": -0.4824,
+  "trades": 1260,
+  "costs": 0.2176
+ }
+]

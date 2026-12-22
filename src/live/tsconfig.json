@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"], "module": "ESNext", "moduleResolution": "Bundler" },
+  "include": [".", "../config.ts", "../core"]
+}

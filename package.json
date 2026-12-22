@@ -1,0 +1,26 @@
+{
+  "name": "nightdesk",
+  "version": "1.0.0",
+  "description": "A high-risk paper-trading desk that runs around the clock, with its risk management in the open",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "tsc -p . && tsc -p src/live && biome check .",
+    "test": "node --test test/*.test.ts",
+    "backtest": "node backtest/run.ts",
+    "trials": "node backtest/trials.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

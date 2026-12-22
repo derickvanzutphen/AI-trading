@@ -1,0 +1,134 @@
+/** A pretend Alpaca with its own clock, prices and account, reached through a fake `fetch`. */
+
+import { DatabaseSync } from "node:sqlite";
+import { newYork, newYorkTime } from "../src/live/alpaca.ts";
+import type { Sql } from "../src/live/store.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+export class Exchange {
+  now: number;
+  cash = 100_000;
+  readonly units = new Map<string, number>();
+  readonly orders: { id: string; symbol: string; side: string; value: number }[] = [];
+  /** Set to make the next order fail. */
+  refuse = false;
+  /** Age of every quote, in milliseconds. */
+  delay = 0;
+  readonly #seen = new Set<string>();
+  readonly #price: (symbol: string, at: number) => number;
+
+  constructor(now: number, price: (symbol: string, at: number) => number) {
+    this.now = now;
+    this.#price = price;
+  }
+
+  get equity(): number {
+    let value = this.cash;
+    for (const [s, u] of this.units) value += u * this.#price(s, this.now);
+    return value;
+  }
+
+  get open(): boolean {
+    const { time } = newYork(this.now);
+    const weekday = new Date(this.now).getUTCDay();
+    return weekday > 0 && weekday < 6 && time >= "09:30" && time < "16:00";
+  }
+
+  readonly fetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const { status, body } = this.#answer(url, init?.method ?? "GET", init?.body as string);
+    return new Response(JSON.stringify(body), { status });
+  };
+
+  #answer(url: URL, method: string, body: string): { status: number; body: unknown } {
+    const ok = (value: unknown) => ({ status: 200, body: value });
+    const path = url.pathname;
+    const ask = (name: string) => url.searchParams.get(name)!;
+    if (path === "/v2/account") {
+      return ok({ equity: `${this.equity}`, non_marginable_buying_power: `${this.cash}` });
+    }
+    if (path === "/v2/clock") {
+      const closes = newYorkTime(newYork(this.now).day, "16:00");
+      return ok({ is_open: this.open, next_close: new Date(closes).toISOString() });
+    }
+    if (path === "/v2/positions") {
+      return ok([...this.units].map(([symbol, u]) =>
+        ({ symbol, market_value: `${u * this.#price(symbol, this.now)}` })));
+    }
+    if (path.startsWith("/v2/positions/") && method === "DELETE") {
+      const symbol = path.split("/").at(-1)!;
+      const units = this.units.get(symbol);
+      if (!units) return { status: 404, body: {} };
+      return this.#fill(symbol, "sell", units * this.#price(symbol, this.now));
+    }
+    if (path === "/v2/orders") {
+      const o = JSON.parse(body) as Record<string, string>;
+      if (this.#seen.has(o["client_order_id"]!)) return { status: 422, body: { message: "duplicate" } };
+      this.#seen.add(o["client_order_id"]!);
+      return this.#fill(o["symbol"]!.replace("/", ""), o["side"]!, Number(o["notional"]));
+    }
+    if (path.startsWith("/v2/orders/")) return ok(this.#order(path.split("/").at(-1)!, "", ""));
+    if (path.endsWith("/latest/quotes")) {
+      return ok({ quotes: Object.fromEntries(ask("symbols").split(",").map((s) => {
+        const p = this.#price(s.replace("/", ""), this.now);
+        return [s, { bp: p, ap: p, t: new Date(this.now - this.delay).toISOString() }];
+      })) });
+    }
+    if (path.endsWith("/trades/latest")) {
+      const symbol = path.split("/")[3]!;
+      return ok({ trade: { p: this.#price(symbol, this.now), t: new Date(this.now).toISOString() } });
+    }
+    if (path.endsWith("/bars")) {
+      const end = Math.min(this.now, url.searchParams.has("end") ? Date.parse(ask("end")) + DAY - 1 : this.now);
+      return ok({
+        next_page_token: null,
+        bars: Object.fromEntries(ask("symbols").split(",").map((s) =>
+          [s, this.#bars(s.replace("/", ""), Date.parse(ask("start")), end, ask("timeframe"))])),
+      });
+    }
+    throw new Error(`the pretend exchange has no ${method} ${path}`);
+  }
+
+  #bars(symbol: string, start: number, end: number, timeframe: string) {
+    const length = timeframe === "1Day" ? DAY : HOUR / 2;
+    const out = [];
+    for (let t = Math.ceil(start / length) * length; t < end; t += length) {
+      const c = this.#price(symbol, Math.min(t + length, this.now));
+      out.push({ t: new Date(t).toISOString(), o: this.#price(symbol, t), c, vw: c, v: 1000 });
+    }
+    return out;
+  }
+
+  #fill(symbol: string, side: string, value: number) {
+    if (this.refuse) return { status: 403, body: { message: "insufficient balance" } };
+    if (side === "buy" && value > this.cash) return { status: 403, body: { message: "no cash" } };
+    const units = (this.units.get(symbol) ?? 0) + (side === "buy" ? value : -value) / this.#price(symbol, this.now);
+    if (units * this.#price(symbol, this.now) < 1e-6) this.units.delete(symbol);
+    else this.units.set(symbol, units);
+    this.cash += side === "buy" ? -value : value;
+    const id = `order-${this.orders.length}`;
+    this.orders.push({ id, symbol, side, value });
+    return { status: 200, body: this.#order(id, symbol, side) };
+  }
+
+  #order(id: string, symbol: string, side: string) {
+    return { id, symbol, side, status: "filled", filled_qty: "1", filled_avg_price: "1" };
+  }
+}
+
+/** Node's SQLite behind the interface that Cloudflare gives a Durable Object. */
+export function memorySql(): Sql {
+  const db = new DatabaseSync(":memory:");
+  return {
+    exec(query, ...values) {
+      if (!values.length && query.includes("CREATE TABLE")) {
+        db.exec(query);
+        return { toArray: () => [], one: () => ({}) };
+      }
+      const rows = db.prepare(query).all(...values);
+      return { toArray: () => rows, one: () => rows[0]! };
+    },
+  };
+}

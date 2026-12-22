@@ -1,0 +1,145 @@
+[
+ {
+  "group": "Day trading crypto",
+  "name": "Day trading, 1x noise area, no costs",
+  "annual": 0.3078,
+  "since2022": 0.1534,
+  "volatility": 0.2796,
+  "sharpe": 1.096,
+  "drawdown": -0.3551,
+  "trades": 1328,
+  "costs": 0
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "Day trading, 2x noise area, no costs",
+  "annual": 0.2695,
+  "since2022": 0.2313,
+  "volatility": 0.1996,
+  "sharpe": 1.293,
+  "drawdown": -0.1523,
+  "trades": 582.7,
+  "costs": 0
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "12-hour breakout, no costs",
+  "annual": 0.3779,
+  "since2022": 0.09669,
+  "volatility": 0.3796,
+  "sharpe": 1.03,
+  "drawdown": -0.4487,
+  "trades": 1317,
+  "costs": 0
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "48-hour breakout, no costs",
+  "annual": 0.5871,
+  "since2022": 0.1565,
+  "volatility": 0.3553,
+  "sharpe": 1.474,
+  "drawdown": -0.3132,
+  "trades": 350.2,
+  "costs": 0
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "Day trading, 1x noise area, Alpaca's costs",
+  "annual": -0.7815,
+  "since2022": -0.8113,
+  "volatility": 0.2962,
+  "sharpe": -4.976,
+  "drawdown": -1,
+  "trades": 1328,
+  "costs": 1.789
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "Day trading, 2x noise area, Alpaca's costs",
+  "annual": -0.4211,
+  "since2022": -0.4383,
+  "volatility": 0.2048,
+  "sharpe": -2.565,
+  "drawdown": -0.9874,
+  "trades": 582.7,
+  "costs": 0.7853
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "12-hour breakout, Alpaca's costs",
+  "annual": -0.766,
+  "since2022": -0.8172,
+  "volatility": 0.394,
+  "sharpe": -3.485,
+  "drawdown": -1,
+  "trades": 1317,
+  "costs": 1.773
+ },
+ {
+  "group": "Day trading crypto",
+  "name": "48-hour breakout, Alpaca's costs",
+  "annual": -0.008656,
+  "since2022": -0.292,
+  "volatility": 0.3625,
+  "sharpe": 0.1536,
+  "drawdown": -0.8588,
+  "trades": 350.2,
+  "costs": 0.4706
+ },
+ {
+  "group": "Trading costs",
+  "name": "Trend, 0.15% per trade",
+  "annual": 0.587,
+  "since2022": 0.2015,
+  "volatility": 0.3652,
+  "sharpe": 1.447,
+  "drawdown": -0.3566,
+  "trades": 290.6,
+  "costs": 0.02893
+ },
+ {
+  "group": "Trading costs",
+  "name": "Trend, 0.25% per trade",
+  "annual": 0.5556,
+  "since2022": 0.1728,
+  "volatility": 0.3655,
+  "sharpe": 1.391,
+  "drawdown": -0.3769,
+  "trades": 274.2,
+  "costs": 0.04822
+ },
+ {
+  "group": "Trading costs",
+  "name": "Trend, 0.35% per trade",
+  "annual": 0.5242,
+  "since2022": 0.1431,
+  "volatility": 0.3659,
+  "sharpe": 1.335,
+  "drawdown": -0.4059,
+  "trades": 290,
+  "costs": 0.06763
+ },
+ {
+  "group": "Trading costs",
+  "name": "Trend, 0.60% per trade",
+  "annual": 0.4509,
+  "since2022": 0.07478,
+  "volatility": 0.3665,
+  "sharpe": 1.198,
+  "drawdown": -0.4714,
+  "trades": 274.4,
+  "costs": 0.1161
+ },
+ {
+  "group": "Trading costs",
+  "name": "Trend, 1.00% per trade",
+  "annual": 0.3435,
+  "since2022": -0.02524,
+  "volatility": 0.3683,
+  "sharpe": 0.9853,
+  "drawdown": -0.586,
+  "trades": 275.8,
+  "costs": 0.194
+ }
+]

@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Config, config } from "../src/config.ts";
+import { Alpaca } from "../src/live/alpaca.ts";
+import { Desk } from "../src/live/desk.ts";
+import { Store } from "../src/live/store.ts";
+import { Exchange, memorySql } from "./exchange.ts";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const MONDAY = Date.parse("2026-12-14T00:00:30Z");
+
+const both: Config = {
+  ...config, crypto: { ...config.crypto, share: 0.6 }, nasdaq: { ...config.nasdaq, share: 0.4 },
+};
+
+/** Prices that wobble around a trend, so volatility is never zero. */
+const drift = (perDay: number) => (symbol: string, at: number) => {
+  const days = (at - MONDAY) / (24 * HOUR);
+  return 100 * Math.exp(perDay * days + 0.02 * Math.sin(days * 2.1 + symbol.length));
+};
+
+function setUp(price: (symbol: string, at: number) => number, settings: Config = config) {
+  const exchange = new Exchange(MONDAY, price);
+  const store = new Store(memorySql());
+  const open = (paused = false) => new Desk({
+    store, config: settings, paused, wait: async () => {},
+    alpaca: new Alpaca("key", "secret", exchange.fetch),
+  });
+  return { exchange, store, open };
+}
+
+async function run(desk: Desk, exchange: Exchange, minutes: number) {
+  for (let i = 0; i < minutes; i++) {
+    await desk.tick(exchange.now);
+    exchange.now += MINUTE;
+  }
+}
+
+test("buys coins that are trending up and stays fully inside its limits", async () => {
+  const { exchange, open } = setUp(drift(0.01));
+  await run(open(), exchange, 3);
+  assert.deepEqual(new Set(exchange.units.keys()), new Set(["BTCUSD", "ETHUSD", "SOLUSD"]));
+  assert.ok(exchange.cash >= 0);
+  assert.equal(exchange.orders.length, 3, "one decision an hour, not one a minute");
+});
+
+test("stays in cash when everything is falling", async () => {
+  const { exchange, open } = setUp(drift(-0.01));
+  await run(open(), exchange, 130);
+  assert.equal(exchange.orders.length, 0);
+});
+
+test("a crash hits the daily limit, sells everything within a minute and sits out the day", async () => {
+  const crash = MONDAY + 90 * MINUTE;
+  const { exchange, store, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1));
+  await run(open(), exchange, 90);
+  assert.equal(exchange.units.size, 3);
+  await run(open(), exchange, 1);
+  assert.equal(exchange.units.size, 0);
+  const orders = exchange.orders.length;
+  await run(open(), exchange, 300);
+  assert.equal(exchange.orders.length, orders, "no buying back the same day");
+  assert.match(store.events(5).map((e) => e.text).join(), /Daily loss limit/);
+});
+
+test("a refused sale is tried again a minute later", async () => {
+  const crash = MONDAY + 10 * MINUTE;
+  const { exchange, store, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1));
+  await run(open(), exchange, 10);
+  exchange.refuse = true;
+  await run(open(), exchange, 1);
+  assert.equal(exchange.units.size, 3);
+  exchange.refuse = false;
+  await run(open(), exchange, 1);
+  assert.equal(exchange.units.size, 0);
+  assert.match(store.events(9).map((e) => e.text).join(), /refused/);
+});
+
+test("doesn't trade on old prices, and says so once", async () => {
+  const { exchange, store, open } = setUp(drift(0.01));
+  exchange.delay = 30 * MINUTE;
+  await run(open(), exchange, 5);
+  assert.equal(exchange.orders.length, 0);
+  assert.equal(store.events(9).filter((e) => e.text.includes("no fresh price")).length, 1);
+  exchange.delay = 0;
+  await run(open(), exchange, 1);
+  assert.equal(exchange.orders.length, 3);
+});
+
+test("a restart in the middle of an hour doesn't repeat any trade", async () => {
+  const { exchange, open } = setUp(drift(0.01));
+  await run(open(), exchange, 5);
+  const orders = exchange.orders.length;
+  await run(open(), exchange, 40);
+  assert.equal(exchange.orders.length, orders);
+});
+
+test("paused means no orders at all", async () => {
+  const { exchange, store, open } = setUp(drift(0.01));
+  await run(open(true), exchange, 120);
+  assert.equal(exchange.orders.length, 0);
+  assert.equal(store.get("heartbeat"), exchange.now - MINUTE);
+});
+
+test("the Nasdaq pod trades a breakout and is flat before the close", async () => {
+  // Quiet days, then a rally from 11:00 New York time on Monday.
+  const rally = Date.parse("2026-12-14T16:00:00Z");
+  const price = (symbol: string, at: number) => {
+    const quiet = 100 * (1 + 0.003 * Math.sin(at / (7 * HOUR)));
+    const move = Math.max(0, Math.min(1, (at - rally) / (4 * HOUR)));
+    if (symbol.length > 4) return 100 * Math.exp(-0.005 * (at - MONDAY) / (24 * HOUR));
+    return symbol === "SQQQ" ? quiet / (1 + 0.09 * move) : quiet * (1 + (symbol === "TQQQ" ? 0.09 : 0.03) * move);
+  };
+  const { exchange, open } = setUp(price, both);
+  const desk = open();
+  const held = new Set<string>();
+  for (let i = 0; i < 24 * 60; i++) {
+    await desk.tick(exchange.now);
+    if (exchange.now >= Date.parse("2026-12-14T20:56:00Z")) assert.equal(exchange.units.size, 0);
+    for (const s of exchange.units.keys()) held.add(s);
+    exchange.now += MINUTE;
+  }
+  assert.deepEqual(held, new Set(["TQQQ"]));
+  assert.ok(exchange.equity > 100_000);
+});
+
+test("the public page never shows a market price", async () => {
+  const { exchange, open } = setUp(drift(0.01), both);
+  const desk = open();
+  await run(desk, exchange, 70);
+  const { limits: _, ...shown } = desk.state(exchange.now);
+  assert.doesNotMatch(JSON.stringify(shown), /"(price|stop|high|low|close|previousClose)"/);
+  assert.equal(desk.state(exchange.now).trades.length, exchange.orders.length);
+});
