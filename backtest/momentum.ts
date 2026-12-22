@@ -1,6 +1,6 @@
-/** Idea 11: the stock pod's rules on the history of every US company. */
+/** Idea 11 on the history of every US company. */
 
-import { type StockRules, strongest } from "./stocks.ts";
+import { mostTraded, type StockRules, strongest } from "./stocks.ts";
 import type { Table } from "./alpaca.ts";
 
 export interface StockResult {
@@ -21,7 +21,7 @@ export interface StockResult {
 const RECENT = 63;
 
 /** The companies to own, by row in the table, from what was known at a day's close. */
-export function choose(t: Table, day: number, rules: StockRules): number[] {
+export function choose(t: Table, day: number, rules: StockRules, everything = false): number[] {
   const companies = t.symbols.flatMap((symbol, row) => {
     const [close, dollars] = [t.close[row]!, t.dollars[row]!];
     const [now, before, after] = [close[day]!, close[day - rules.from]!, close[day - rules.to]!];
@@ -30,16 +30,17 @@ export function choose(t: Table, day: number, rules: StockRules): number[] {
     for (let d = day - RECENT + 1; d <= day; d++) sum += dollars[d]!;
     return [{ row, symbol, dollars: sum, before, after }];
   });
-  return strongest(companies, rules).map((c) => c.row);
+  return (everything ? mostTraded(companies, rules.universe) : strongest(companies, rules)).map((c) => c.row);
 }
 
 /**
  * Decide on the last close of a month, trade at the next open. `calm` says whether the market is
  * above its average on a day. Without calm everything is sold, until the next month's choice.
+ * With `everything`, the whole list is owned instead of the strongest companies on it.
  */
 export function stockMomentum(
   t: Table, rules: StockRules, calm: (day: number) => boolean, cost: number,
-  every: "month" | "week" = "month",
+  { every = "month", everything = false }: { every?: "month" | "week"; everything?: boolean } = {},
 ): StockResult {
   const n = t.days.length;
   const start = Math.max(rules.from + 1, RECENT);
@@ -63,7 +64,7 @@ export function stockMomentum(
       for (const [s, u] of units) equity += value(s, u);
       const next = new Map<number, number>();
       for (const s of wanted) {
-        if (!Number.isNaN(t.open[s]![d]!)) next.set(s, equity / rules.hold / price.get(s)!);
+        if (!Number.isNaN(t.open[s]![d]!)) next.set(s, equity / (everything ? wanted.length : rules.hold) / price.get(s)!);
       }
       let traded = 0;
       for (const s of new Set([...units.keys(), ...next.keys()])) {
@@ -98,7 +99,7 @@ export function stockMomentum(
     out.exposure.push(1 - cash / equity);
     previous = equity;
     if (last(d)) {
-      wanted = calm(d) ? choose(t, d, rules) : [];
+      wanted = calm(d) ? choose(t, d, rules, everything) : [];
       out.picks.set(t.days[d]!, wanted.map((s) => t.symbols[s]!));
     } else if (units.size > 0 && !calm(d)) wanted = [];
   }

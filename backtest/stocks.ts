@@ -1,5 +1,5 @@
 /**
- * The stock pod: once a month, own the companies that rose most over the last year.
+ * The rules of idea 11: once a month, own the companies that rose most over the last year.
  *
  * After Jegadeesh and Titman, "Returns to Buying Winners and Selling Losers" (1993). The last
  * month is left out, because very recent winners tend to fall back first.
@@ -37,19 +37,14 @@ const NOT_A_COMPANY = new RegExp("\\b(ETF|ETN|ETP|Fund|Funds|Trust|Notes?|Warran
 export const isCompany = (a: Asset): boolean => ["NYSE", "NASDAQ", "AMEX"].includes(a.exchange) &&
   /^[A-Z]{1,5}(\.[A-Z])?$/.test(a.symbol) && !NOT_A_COMPANY.test(a.name);
 
-/** "Rocket Lab Corporation Common Stock" becomes "Rocket Lab". */
-export const shortName = (name: string): string => name
-  .replace(/,?\s+(Class [A-Z]\b|Common (Stock|Shares?)|Ordinary Shares?|American Depositary|Sponsored|ADS|ADR|Subordinate Voting|- New York Registry).*$/i, "")
-  .replace(/(,?\s+(Inc|Incorporated|Corp|Corporation|Company|Co|Ltd|Limited|plc|N\.?V|S\.?A|SE|AG)\.?)+$/i, "")
-  .trim() || name;
-
 export const rise = (c: Company): number => c.after / c.before - 1;
 
-export function strongest<C extends Company>(companies: readonly C[], rules: StockRules): C[] {
-  return [...companies].sort((a, b) => b.dollars - a.dollars).slice(0, rules.universe)
-    .filter((c) => rise(c) > 0 && Number.isFinite(rise(c)))
+export const mostTraded = <C extends Company>(companies: readonly C[], count: number): C[] =>
+  [...companies].sort((a, b) => b.dollars - a.dollars).slice(0, count);
+
+export const strongest = <C extends Company>(companies: readonly C[], rules: StockRules): C[] =>
+  mostTraded(companies, rules.universe).filter((c) => rise(c) > 0 && Number.isFinite(rise(c)))
     .sort((a, b) => rise(b) - rise(a)).slice(0, rules.hold);
-}
 
 /** Whether the market is above its long average. `closes` ends with the latest one. */
 export const calm = (closes: readonly number[], days: number): boolean =>

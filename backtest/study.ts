@@ -543,12 +543,13 @@ if (only.has(11)) {
   const main = test({});
   for (const universe of [100, 500, 2000, 4000]) describe(`11 from the ${universe} most traded`, test({ universe }));
   describe("11 without the market filter", stockMomentum(table, rules, () => true, 0.001));
-  describe("11 every week", stockMomentum(table, rules, above, 0.001, "week"));
+  describe("11 every week", stockMomentum(table, rules, above, 0.001, { every: "week" }));
   describe("11 hold 50", test({ hold: 50 }));
   // Owning the whole list should look like the stock market. If it doesn't, the test is broken.
   const count = versions;
-  describe("  check: own all 1,000", stockMomentum(table, { ...rules, hold: 1000 }, () => true, 0.001));
-  describe("  check: own the 100 most traded", stockMomentum(table, { ...rules, universe: 100, hold: 100 }, () => true, 0.001));
+  for (const universe of [1000, 100]) {
+    describe(`  check: own all ${universe}`, stockMomentum(table, { ...rules, universe }, () => true, 0.001, { everything: true }));
+  }
   const market = closes.map((c, i) => (i ? c / closes[i - 1]! - 1 : 0));
   describe("  check: the S&P 500 fund", { days: main.days, returns: market.slice(-main.days.length) });
   versions = count;
