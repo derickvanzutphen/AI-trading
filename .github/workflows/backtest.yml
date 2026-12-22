@@ -17,16 +17,14 @@ concurrency:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: data
           key: prices-${{ github.run_id }}
-          restore-keys: |
-            prices-
-            binance-
+          restore-keys: prices-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
@@ -40,11 +38,17 @@ jobs:
           cat day.log three.log; rm day.log three.log
       - name: Test the desk as configured
         run: node backtest/run.ts
-      - name: Test the Nasdaq pod
+      - name: Test US funds
         run: node backtest/stocks.ts
         env:
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
           ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      # Kept even when a test fails, so the next run doesn't download everything again.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always()
+        with:
+          path: data
+          key: prices-${{ github.run_id }}
       - name: Save the results
         run: |
           git config user.name "github-actions[bot]"

@@ -4,7 +4,10 @@ import type { Hourly } from "../backtest/binance.ts";
 import * as crypto from "../backtest/crypto.ts";
 import { type Market, simulate } from "../backtest/engine.ts";
 import { predict, train } from "../backtest/gbdt.ts";
+import { halfHours, sessions } from "../backtest/alpaca.ts";
+import { dayTrade, madeUpFunds } from "../backtest/daytrade.ts";
 import { config } from "../src/config.ts";
+import { prepare } from "../src/core/nasdaq.ts";
 import { random } from "../src/core/random.ts";
 import { compound } from "../src/core/stats.ts";
 
@@ -67,4 +70,46 @@ test("the learner finds a pattern it is shown and nothing in pure noise", () => 
   });
   assert.ok(predict(model, Float32Array.of(0.9, 0.9, 0.5, 0.5)) > 0.8);
   assert.ok(predict(model, Float32Array.of(0.9, 0.1, 0.5, 0.5)) < -0.8);
+});
+
+/** Sessions of 390 minutes whose price is given by day and minute. Every minute trades 100 shares. */
+function minutes(days: number, price: (day: number, minute: number) => number) {
+  const rows: number[] = [];
+  const calendar = new Map<string, number>();
+  for (let d = 0; d < days; d++) {
+    const day = 19_000 + d;
+    calendar.set(new Date(day * 86_400_000).toISOString().slice(0, 10), 390);
+    for (let m = 0; m < 390; m++) {
+      const p = price(d, m);
+      rows.push(day, m, p, p, p, p, p, 100);
+    }
+  }
+  return sessions({ symbol: "X", rows: Float64Array.from(rows) }, calendar);
+}
+
+test("a day trade joins a breakout a minute late and earns the fund's move minus two costs", () => {
+  // Quiet days that end 1% up or down in turn, then a day that climbs 4% from 11:00 to 13:00.
+  const quiet = (d: number, m: number) => 100 * (1 + (d % 2 ? 0.01 : -0.01) * (m / 389) ** 4);
+  const rally = (m: number) => 100 * (1 + 0.04 * Math.min(1, Math.max(0, (m - 89) / 120)));
+  const signal = minutes(17, (d, m) => (d === 16 ? rally(m) : quiet(d, m)));
+  const rules = { ...config.nasdaq, noiseDays: 14 };
+  const r = dayTrade(signal, madeUpFunds(signal, 3), rules, { cost: 0.001 });
+  const setup = prepare(signal.slice(1, 16).flatMap(halfHours), rules)!;
+  const before = signal[15]!.close.at(-1)!;
+  const fund = (m: number) => 1 + 3 * (rally(m) / before - 1);
+  // Yesterday closed at 101, which the rally only passes by the noon check. The order fills at 12:01.
+  const expected = setup.weight * ((fund(385) / fund(150)) * 0.999 - 1.001);
+  assert.equal(r.days.length, 2);
+  assert.ok(Math.abs(r.returns[1]! - expected) < 1e-9, `${r.returns[1]} instead of ${expected}`);
+});
+
+test("half-hour bars carry the volume-weighted price and survive missing minutes", () => {
+  const rows = [[19_000, 0, 10, 12, 9, 11, 10.5, 100], [19_000, 29, 11, 11, 11, 11, 11, 300],
+    [19_000, 45, 20, 20, 20, 20, 20, 100]].flat();
+  const [s] = sessions({ symbol: "X", rows: Float64Array.from(rows) }, new Map([["2022-01-08", 210]]));
+  const bars = halfHours(s!);
+  assert.equal(bars.length, 7);
+  assert.deepEqual(bars[0], { day: "2022-01-08", mark: "10:00", open: 10, close: 11, vwap: 10.875, volume: 400 });
+  assert.deepEqual(bars[1], { day: "2022-01-08", mark: "10:30", open: 11, close: 20, vwap: 20, volume: 100 });
+  assert.deepEqual(bars[6], { day: "2022-01-08", mark: "13:00", open: 20, close: 20, vwap: 20, volume: 0 });
 });
