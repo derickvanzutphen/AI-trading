@@ -120,6 +120,10 @@ test("day trades a rise and a fall at once and is flat before the close", async 
   const held = new Set<string>();
   for (let i = 0; i < 24 * 60; i++) {
     await run(desk, exchange, 1);
+    if (exchange.now === Date.parse("2026-12-14T19:00:30Z")) {
+      assert.deepEqual(desk.state(exchange.now).day,
+        [{ signal: "QQQ", side: 1, held: true }, { signal: "IWM", side: -1, held: true }]);
+    }
     if (exchange.now > Date.parse("2026-12-14T20:56:00Z")) assert.equal(exchange.units.size, 0);
     for (const s of exchange.units.keys()) held.add(s);
   }
