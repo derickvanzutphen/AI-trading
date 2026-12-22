@@ -69,11 +69,16 @@ export function newYork(ms: number): { day: string; time: string } {
   return { day: `${p["year"]}-${p["month"]}-${p["day"]}`, time: `${p["hour"]}:${p["minute"]}` };
 }
 
+/** How far New York is ahead of UTC at a whole minute, in milliseconds. It is below zero all year. */
+function offset(ms: number): number {
+  const { day, time } = newYork(ms);
+  return Date.parse(`${day}T${time}:00Z`) - ms;
+}
+
 /** The moment of a New York wall-clock time, summer time included. */
 export function newYorkTime(day: string, time: string): number {
   const guess = Date.parse(`${day}T${time}:00Z`);
-  const shown = newYork(guess);
-  return 2 * guess - Date.parse(`${shown.day}T${shown.time}:00Z`);
+  return guess - offset(guess);
 }
 
 export class Alpaca {
@@ -162,11 +167,18 @@ export class Alpaca {
       symbols: symbols.join(","), timeframe: "30Min", start, adjustment: "all",
       ...(before ? { feed: "sip", end: `${before}T00:00:00Z` } : { feed: "iex" }),
     });
+    // Clocks change on Sundays, so each trading day needs one look at the time zone. A look is slow,
+    // and Cloudflare's free plan counts every millisecond.
+    const offsets = new Map<string, number>();
     return new Map(symbols.map((symbol) => [symbol, (bars[symbol] ?? []).flatMap((b) => {
       const opened = Date.parse(b.t);
-      const { day, time } = newYork(opened);
+      const utcDay = b.t.slice(0, 10);
+      const ahead = offsets.get(utcDay) ?? offset(opened);
+      offsets.set(utcDay, ahead);
+      const local = (ms: number) => new Date(ms + ahead).toISOString();
+      const [day, time] = [local(opened).slice(0, 10), local(opened).slice(11, 16)];
       if (time < "09:30" || time >= "16:00") return [];
-      const mark = newYork(opened + 30 * 60_000).time;
+      const mark = local(opened + 30 * 60_000).slice(11, 16);
       return [{ day, mark, open: b.o, close: b.c, vwap: b.vw, volume: b.v }];
     })]));
   }
