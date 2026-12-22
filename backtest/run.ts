@@ -41,7 +41,7 @@ const since = (r: Daily, from: string): Daily => {
   const at = r.days.findIndex((d) => d >= from);
   return { days: r.days.slice(at), returns: r.returns.slice(at) };
 };
-const describe = (r: Daily) => summarise(r.days, r.returns, 365);
+const describe = (r: Daily) => ({ ...summarise(r.days, r.returns, 365), worstDay: Math.min(...r.returns) });
 
 const STRESS: [string, string, string][] = [
   ["Covid crash", "2020-02-20", "2020-03-23"],
@@ -80,6 +80,7 @@ const output = {
   },
   pods: parts.map(({ name, result }) => ({
     name, ...describe(result), since2022: describe(since(result, RECENT)).annual,
+    years: Object.fromEntries(byPeriod(result.days, result.returns, 4)),
     correlation: correlation(result.returns, parts[0]!.result.returns),
   })),
   years: Object.fromEntries([...byPeriod(desk.days, desk.returns, 4)].map(([y, r]) => [y, {

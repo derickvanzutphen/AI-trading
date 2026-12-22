@@ -38,8 +38,9 @@ function showEvidence(b, trials) {
     `Holding Bitcoin made ${percent(bitcoin.annual)}, and the S&P 500 ${percent(stocks.annual)}. The deepest fall was ${
       percent(-desk.maxDrawdown)}, against ${percent(-bitcoin.maxDrawdown)} for Bitcoin.`;
   $("doubt").textContent =
-    `Most of that came from the crypto boom of 2020 and 2021. About ${percent(1 - desk.positiveMonths)} of months lost money: ` +
-    "a few large wins pay for many small losses. Solana was also picked knowing that it had survived, which flatters the result.";
+    `Most of that came from the crypto boom of 2020 and 2021. About ${percent(1 - desk.positiveMonths)} of months lost money, ` +
+    `and without its ten best days the desk would have made ${percent(b.withoutBestDays)} a year. ` +
+    "Solana was also picked knowing that it had survived, which flatters the result.";
   const { days, desk: ours, bitcoin: theirs, stocks: index } = b.curve;
   lineChart($("growth"), {
     labels: days, log: true,
@@ -62,18 +63,20 @@ function showEvidence(b, trials) {
   $("pods-story").textContent =
     `The desk has ${plural(b.pods.length, "source")} of profit, and they hardly move together. When one has a bad month, another often doesn’t. ` +
     "Day trades only use money that the crypto trends leave idle, and they are always sold before the close.";
-  fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Moves with crypto trends"], [
-    ["Crypto trends", percent(trends.annual), percent(trends.since2022), trends.sharpe.toFixed(2), percent(-trends.maxDrawdown), ""],
+  fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Worst day", "Moves with crypto trends"], [
+    ["Crypto trends", percent(trends.annual), percent(trends.since2022), trends.sharpe.toFixed(2), percent(-trends.maxDrawdown),
+      percent(-trends.worstDay), ""],
     ...trades.map((p) => [`Day trades, ${nameOf(p.name)}`, percent(p.annual), percent(p.since2022),
-      p.sharpe.toFixed(2), percent(-p.maxDrawdown), percent(p.correlation)]),
-    [el("b", {}, "The whole desk"), percent(desk.annual), percent(recent.desk.annual), desk.sharpe.toFixed(2), percent(-desk.maxDrawdown), ""],
+      p.sharpe.toFixed(2), percent(-p.maxDrawdown), percent(-p.worstDay), percent(p.correlation)]),
+    [el("b", {}, "The whole desk"), percent(desk.annual), percent(recent.desk.annual), desk.sharpe.toFixed(2),
+      percent(-desk.maxDrawdown), percent(-desk.worstDay), ""],
   ]);
 
   const size = (t) => t.name.match(/\d+%/)[0];
   const levels = trials.filter((t) => t.group === "Risk level" && ["50%", "100%", "200%", "400%"].includes(size(t)));
   const [, used, , top] = levels;
   $("risk-story").textContent =
-    `Taking four times the risk barely raised the return over the full history, from ${percent(used.annual)} to ${
+    `Taking four times the risk in crypto barely raised the return over the full history, from ${percent(used.annual)} to ${
       percent(top.annual)} a year. Since 2022 it turned ${percent(used.since2022)} a year into ${
       percent(top.since2022)}, and the deepest fall grew from ${percent(-used.drawdown)} to ${percent(-top.drawdown)}.`;
   pairedBars($("dial"), {
