@@ -5,7 +5,7 @@ import type { Bar } from "../src/core/intraday.ts";
 import type { Asset } from "../src/core/stocks.ts";
 
 /** The free plan allows 200 requests a minute, and the live desk needs some of them. */
-const PER_MINUTE = 170;
+const PER_MINUTE = Number(process.env["PER_MINUTE"] ?? 170);
 const DIR = "data/stocks";
 const COLUMNS = 8;
 export const FIRST_YEAR = 2016;
