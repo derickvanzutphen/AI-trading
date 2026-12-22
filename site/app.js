@@ -60,14 +60,11 @@ function showEvidence(b, trials) {
   ]);
 
   const [trends, ...trades] = b.pods;
-  $("pods-story").textContent =
-    `The desk has ${plural(b.pods.length, "source")} of profit, and they hardly move together. When one has a bad month, another often doesn’t. ` +
-    "Day trades only use money that the crypto trends leave idle, and they are always sold before the close.";
-  fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Worst day", "Moves with crypto trends"], [
+  fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Worst day", "Correlation with crypto trends"], [
     ["Crypto trends", percent(trends.annual), percent(trends.since2022), trends.sharpe.toFixed(2), percent(-trends.maxDrawdown),
       percent(-trends.worstDay), ""],
     ...trades.map((p) => [`Day trades, ${nameOf(p.name)}`, percent(p.annual), percent(p.since2022),
-      p.sharpe.toFixed(2), percent(-p.maxDrawdown), percent(-p.worstDay), percent(p.correlation)]),
+      p.sharpe.toFixed(2), percent(-p.maxDrawdown), percent(-p.worstDay), p.correlation.toFixed(2).replace("-", "−")]),
     [el("b", {}, "The whole desk"), percent(desk.annual), percent(recent.desk.annual), desk.sharpe.toFixed(2),
       percent(-desk.maxDrawdown), percent(-desk.worstDay), ""],
   ]);
