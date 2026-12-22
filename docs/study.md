@@ -22,7 +22,6 @@ Each idea is tested with the settings its authors published, or with settings th
 | 8 | Cheaper crypto orders | Wait up to 15 minutes with a limit order before paying the full fee | Alpaca's fee table |
 | 9 | Crypto outside US hours only | Sell the coins while the US stock market is open | Often reported since the 2024 Bitcoin funds |
 | 10 | Bet on falling crypto | The crypto rules in mirror image, through inverse funds | This repository |
-
 | 11 | Buy the strongest stocks | Each month, take the 1,000 most traded US companies and hold the 20 that rose most over 12 months, leaving out the last month. Hold nothing while SPY is under its 200-day average | Jegadeesh and Titman, 1993 |
 
 **Idea 11 was added later the same day**, before any result on single stocks was known. It was first left out because a list of today's companies hides the ones that failed. Alpaca turns out to keep the prices of delisted companies, so the test can include them. It is also run on the 100, 500 and 2,000 most traded companies, to see whether a wider choice helps.
@@ -45,6 +44,12 @@ Ideas 1 to 7 and 11 join the desk only if all of this is true:
 5. Given the same risk as the crypto pod, it raises the desk's Sharpe ratio in both periods.
 
 Ideas 8 to 10 change the crypto pod itself. They are used only if they raise its return in both periods.
+
+**Extra hurdles for the ideas that pass.** These were added after the first results were in and before any of them was measured. They can take an idea out, but never let one in.
+
+- **Real spreads.** Half the bid-ask spread of each fund is measured from historical quotes, year by year, and 0.01% is added for slippage. At that cost, marks 1 and 2 must still hold.
+- **Real funds.** Idea 3 uses made-up funds, because the real ones only started in 2023 and 2024. From the day that all of them trade, the real funds must make money with a Sharpe ratio of at least 0.5, with Alpaca's own coin prices as the signal, because those are what the live desk sees. Of two funds that do the same job, the one with the smaller spread is used.
+- **Settled cash.** Alpaca sells coins only for settled money, and the money from a fund sale settles on the next trading day. The combined desk is simulated with that rule.
 
 Every accepted idea then gets the same amount of risk. The total is set so that the desk swings as much as it does today, without borrowing. If that desk doesn't beat the current one in both periods, nothing changes. Every version counts in the luck test.
 

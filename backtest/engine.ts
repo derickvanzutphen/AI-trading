@@ -16,6 +16,10 @@ export interface Market {
   cost: number[];
   /** Whether a symbol can be traded at a step. Always, when left out. */
   open?: (symbol: number, step: number) => boolean;
+  /** The step from which the money of a sale is settled. At once, when left out. */
+  settled?: (symbol: number, step: number) => number;
+  /** Symbols that can only be bought with settled money. */
+  strict?: (symbol: number) => boolean;
 }
 
 /** Target weight for each symbol. Null for "leave it as it is". */
@@ -52,6 +56,8 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
   const days: string[] = [];
   const returns: number[] = [];
   const exposure: number[] = [];
+  /** Money from sales that isn't settled yet. */
+  let pending: { until: number; value: number }[] = [];
   let cash = 1;
   let previous = 1;
   let trades = 0;
@@ -82,14 +88,18 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
     });
     const wanted = options.limits ? constrain(targets, size, options.limits, options.last) : targets;
 
+    pending = pending.filter((p) => p.until > t);
     for (const order of planOrders(equity, held, wanted, options.bands, options.limits?.single)) {
       const i = symbols.indexOf(order.symbol);
       if (Number.isNaN(price[i]!) || market.open?.(i, t) === false) continue;
       const buying = order.side === "buy";
-      const value = buying ? Math.min(order.value, cash / (1 + cost[i]!)) : order.value;
+      const free = market.strict?.(i) ? cash - total(pending.map((p) => p.value)) : cash;
+      const value = buying ? Math.min(order.value, free / (1 + cost[i]!)) : order.value;
       if (value <= 0) continue;
       const fee = value * cost[i]!;
       cash += (buying ? -value : value) - fee;
+      const until = market.settled?.(i, t) ?? t;
+      if (!buying && until > t) pending.push({ until, value: value - fee });
       units.set(order.symbol, order.close
         ? 0 : (units.get(order.symbol) ?? 0) + (buying ? value : -value) / price[i]!);
       trades++;

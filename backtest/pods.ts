@@ -23,16 +23,22 @@ const FROM = 365 * 24;
 /**
  * Adds finished pods to the crypto market as funds of their own. Their trading costs are already
  * inside their returns. A pod trades at the US close. An intraday pod gets its money at 10:00 and
- * gives it back at the close.
+ * gives it back at the close. That money can't buy coins until `settled` on the next trading day.
  */
 export function together(
   hourly: Hourly, pods: readonly Pod[], shares: readonly number[], calendar: ReadonlyMap<string, number>,
+  settled = "09:00",
 ): Result {
   const base = crypto.market(hourly);
   const trend = crypto.trend(hourly, config.crypto);
+  const step = (day: string, time: string) => (newYorkTime(day, time) - base.time[0]!) / HOUR;
   const at = (pod: Pod, time: (day: string) => string) =>
-    new Map(pod.days.map((day, i) => [(newYorkTime(day, time(day)) - base.time[0]!) / HOUR, i]));
-  const closes = pods.map((p) => at(p, (day) => (calendar.get(day) === 210 ? "13:00" : "16:00")));
+    new Map(pod.days.map((day, i) => [step(day, time(day)), i]));
+  const close = (day: string) => (calendar.get(day) === 210 ? "13:00" : "16:00");
+  const closes = pods.map((p) => at(p, close));
+  const sessions = [...calendar.keys()];
+  const settles = new Map(sessions.map((day, i) =>
+    [step(day, close(day)), sessions[i + 1] ? step(sessions[i + 1]!, settled) : Infinity]));
   const opens = pods.map((p) => (p.intraday ? at(p, () => "10:00") : new Map<number, number>()));
   const used = (pod: Pod, i: number) => pod.exposure?.[i] ?? 1;
   const prices = pods.map((pod, k) => {
@@ -50,7 +56,9 @@ export function together(
   return simulate({
     symbols: [...base.symbols, ...pods.map((p) => p.name)], time: base.time,
     price: [...base.price, ...prices], cost: [...base.cost, ...pods.map(() => 0)],
-    open: (symbol, step) => symbol < coins || closes[symbol - coins]!.has(step) || opens[symbol - coins]!.has(step),
+    open: (symbol, t) => symbol < coins || closes[symbol - coins]!.has(t) || opens[symbol - coins]!.has(t),
+    settled: (symbol, t) => (symbol < coins ? t : settles.get(t) ?? t),
+    strict: (symbol) => symbol < coins,
   }, (t, price) => [
     ...trend(t, price.slice(0, coins)).map((w) =>
       w === null ? null : Math.min(config.limits.single, w * shares[0]!)),

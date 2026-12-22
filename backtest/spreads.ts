@@ -14,8 +14,10 @@ const TIMES = ["10:01", "12:31", "15:31"];
 
 interface Quotes { quotes: Record<string, { bp: number; ap: number }[]> | null }
 
-/** Half the spread by fund and year, as a share of the price. */
-export async function halfSpreads(symbols: readonly string[], end: string): Promise<Map<string, Map<string, number>>> {
+/** Half the spread by fund and year, as a share of the price. Funds that are new have fewer years. */
+export async function halfSpreads(
+  symbols: readonly string[], end: string, from = "2016",
+): Promise<Map<string, Map<string, number>>> {
   await mkdir("data/stocks", { recursive: true });
   const file = `data/stocks/spreads-${symbols.join("-")}-${end}.json`;
   let rows: [string, string, number][];
@@ -25,7 +27,7 @@ export async function halfSpreads(symbols: readonly string[], end: string): Prom
     const seen = new Set<string>();
     const days = [...(await loadCalendar(end)).keys()].filter((d) => {
       const month = d.slice(0, 7);
-      const first = Number(d.slice(5, 7)) % 2 === 1 && Number(d.slice(8)) >= 10 && !seen.has(month);
+      const first = d >= from && Number(d.slice(5, 7)) % 2 === 1 && Number(d.slice(8)) >= 10 && !seen.has(month);
       if (first) seen.add(month);
       return first;
     });
