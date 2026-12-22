@@ -1,6 +1,6 @@
 /** The day-trading rules on real minutes, for any market and its pair of leveraged funds. */
 
-import type { Side } from "../src/core/intraday.ts";
+import type { Bar, Side } from "../src/core/intraday.ts";
 import { choose, type DayRules, prepare } from "../src/core/daytrade.ts";
 import { halfHours, type Session } from "./alpaca.ts";
 
@@ -8,6 +8,9 @@ import { halfHours, type Session } from "./alpaca.ts";
 export const COST = 0.0003;
 /** The bot sells this many minutes before the close. */
 const EXIT = 5;
+
+/** Minutes from 09:30 to a time such as "10:00". */
+const sinceOpen = (time: string) => 60 * Number(time.slice(0, 2)) + Number(time.slice(3)) - 570;
 
 /** Price of the fund to own for a side, at the end of a minute. */
 export type Fund = (day: number, minute: number, side: Side) => number;
@@ -29,6 +32,12 @@ export function realFunds(signal: Session[], up: Session[], down: Session[]): Fu
   return (d, minute, side) => (side === 1 ? ups! : downs!).get(signal[d]!.day)?.close[minute] ?? NaN;
 }
 
+/** The first fund where it has prices, and the second one before that. */
+export const firstOf = (real: Fund, madeUp: Fund): Fund => (d, minute, side) => {
+  const price = real(d, minute, side);
+  return Number.isNaN(price) ? madeUp(d, minute, side) : price;
+};
+
 /** Funds that move `leverage` times as much as the signal since its last close, before fees. */
 export const madeUpFunds = (signal: Session[], leverage: number): Fund => (d, minute, side) => {
   const before = signal[d - 1]!.close.at(-1)!;
@@ -42,13 +51,15 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
   width?: number;
   /** Minutes between a signal and its fill. */
   delay?: number;
+  /** Half-hour bars from another source than the signal's own minutes, day by day. */
+  bars?: Bar[][];
 } = {}): DayResult {
-  const { cost = COST, width = 1, delay = 1 } = options;
-  const bars = signal.map(halfHours);
+  const { cost = COST, width = 1, delay = 1, bars = signal.map(halfHours) } = options;
   const price = typeof cost === "number" ? () => cost : cost;
   const out: DayResult = { days: [], returns: [], exposure: [], up: [], down: [], trades: 0 };
   for (let d = rules.noiseDays + 1; d < signal.length; d++) {
-    const setup = prepare(bars.slice(d - rules.noiseDays - 1, d).flat(), rules)!;
+    const setup = prepare(bars.slice(d - rules.noiseDays - 1, d).flat(), rules);
+    if (!setup) continue;
     for (const mark of Object.keys(setup.moves)) setup.moves[mark]! *= width;
     const today = bars[d]!;
     const end = signal[d]!.length - EXIT;
@@ -60,9 +71,10 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
       const fee = price(signal[d]!.day, side);
       if (side) gains[side] += setup.weight * (fund(d, minute, side) / entry * (1 - fee) - 1 - fee);
     };
-    for (let i = 1; i < today.length; i++) {
-      const minute = i * 30 - 1 + delay;
-      const next = choose(side, today.slice(0, i), today[i - 1]!.close, setup);
+    for (const [i, bar] of today.entries()) {
+      const minute = sinceOpen(bar.mark) - 1 + delay;
+      if (minute >= end) break;
+      const next = choose(side, today.slice(0, i + 1), bar.close, setup);
       if (next === side) continue;
       leave(minute);
       side = next;

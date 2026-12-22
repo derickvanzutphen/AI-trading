@@ -1,17 +1,20 @@
 /** Every idea in docs/study.md, judged by the rules written there. */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { config } from "../src/config.ts";
 import { correlation } from "../src/core/analysis.ts";
 import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
-import { mean, sharpe, std, summarise } from "../src/core/stats.ts";
+import type { Bar, Side } from "../src/core/intraday.ts";
+import { byPeriod, mean, median, sharpe, std, summarise } from "../src/core/stats.ts";
 import { calm, isCompany, type StockRules } from "../src/core/stocks.ts";
 import { type Leg, signal as share } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
-import { listings, loadCalendar, loadDaily, loadMinutes, loadTable, type Session, sessions } from "./alpaca.ts";
+import {
+  listings, loadCalendar, loadCoinBars, loadDaily, loadMinutes, loadTable, type Session, sessions,
+} from "./alpaca.ts";
 import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
-import { type DayResult, dayTrade, madeUpFunds, realFunds } from "./daytrade.ts";
+import { type DayResult, dayTrade, firstOf, madeUpFunds, realFunds } from "./daytrade.ts";
 import { type Market, simulate, type Strategy } from "./engine.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
 import { stockMomentum } from "./momentum.ts";
@@ -62,6 +65,31 @@ function describe(name: string, s: Series, note = "") {
   console.log(name.padEnd(46), "all", part("2016", "2027"), "| to 2019", part("2016", "2020"), "| 2020-22",
     part("2020", SPLIT), "| to 2022", part("2016", SPLIT), "| 2023-26", part(SPLIT, "2027"),
     "| vol", percent(m.volatility), "fall", percent(m.maxDrawdown), note);
+}
+
+const byYear = (s: Series) => console.log("  by year", [...byPeriod(s.days, s.returns, 4)]
+  .map(([y, r]) => `${y} ${percent(r).trim()}`).join("  "));
+
+/** Half the spread by fund and year, plus slippage. A year before the fund existed gets the average of its own. */
+async function realCosts(funds: readonly string[], from?: string) {
+  const half = await halfSpreads(funds, END, from);
+  for (const [fund, years] of half) {
+    console.log(`  half the spread of ${fund}:`, [...years].map(([y, h]) => `${y} ${(100 * h).toFixed(3)}%`).join("  "));
+  }
+  return (fund: string, day: string) =>
+    (half.get(fund)!.get(day.slice(0, 4)) ?? mean([...half.get(fund)!.values()])) + 0.0001;
+}
+
+/** The extra hurdle of real costs. The result replaces the one with assumed costs. */
+async function atRealCosts(name: string, s: Series) {
+  describe(`${name.split(" ")[0]} at measured costs`, s);
+  byYear(s);
+  const passed = annual(s, "2016", SPLIT) > 0 && annual(s, SPLIT) > 0 && sharpe(s.returns, perYear(s)) >= 0.5;
+  console.log("  real spreads:", passed ? "pass" : "FAIL");
+  const file = `data/ideas/${name.replace(/\W+/g, "-")}.json`;
+  const before = JSON.parse(await readFile(file, "utf8")) as { passed: boolean };
+  const { days, returns, exposure } = s;
+  await writeFile(file, JSON.stringify({ ...before, passed: before.passed && passed, days, returns, exposure }));
 }
 
 /** Two sources of profit in one account, each scaled to the same volatility. */
@@ -140,14 +168,13 @@ for (const [id, name, ...symbols] of [
   const [signal, up, down] = (await loadMinutes(symbols, END)).map((m) => sessions(m, calendar));
   const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), config.day, options);
   await judge(`${id} ${name}`, run(), run({ cost: 0.0006 }), [run({ width: 0.75 }), run({ width: 1.25 })]);
-  // The assumed cost against real quotes, plus 0.01% for slippage and the fee on sales.
-  const half = await halfSpreads(symbols.slice(1), END);
-  for (const [fund, years] of half) {
-    console.log(`  half the spread of ${fund}:`, [...years].map(([y, h]) => `${y} ${(100 * h).toFixed(3)}%`).join("  "));
-  }
-  describe(`${id} at measured costs`, run({
-    cost: (day: string, side: -1 | 0 | 1) => half.get(symbols[side === 1 ? 1 : 2])!.get(day.slice(0, 4))! + 0.0001,
-  }));
+  const real = await realCosts(symbols.slice(1));
+  const cost = (day: string, side: Side) => real(symbols[side === 1 ? 1 : 2], day);
+  const final = run({ cost });
+  await atRealCosts(`${id} ${name}`, final);
+  console.log("  a year from rises", percent(mean(final.up) * 252), "and from falls", percent(mean(final.down) * 252));
+  for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, run({ cost, delay }));
+  versions = 0;
   console.log();
 }
 
@@ -170,22 +197,75 @@ if (only.has(1) && only.has(2)) {
 }
 
 if (only.has(3)) {
-  const rules = config.day;
-  const both = (options: { cost?: number; width?: number }) => {
+  const rules = { ...config.day, leverage: 2 };
+  type Options = NonNullable<Parameters<typeof dayTrade>[3]>;
+  const average = (a: DayResult, b: DayResult) => {
+    const other = new Map(b.days.map((d, i) => [d, i]));
+    const half = (x: number[], y: number[]) => a.days.map((d, i) => (x[i]! + (y[other.get(d) ?? -1] ?? 0)) / 2);
+    return {
+      days: a.days, returns: half(a.returns, b.returns), exposure: half(a.exposure, b.exposure),
+      up: half(a.up, b.up), down: half(a.down, b.down),
+    };
+  };
+  const both = (options: Options) => {
     const [a, b] = ["BTC", "ETH"].map((c) => {
       const s = usSessions(coins.get(c)!, calendar);
-      return dayTrade(s, madeUpFunds(s, 2), { ...rules, leverage: 2 }, options);
+      return dayTrade(s, madeUpFunds(s, 2), rules, options);
     });
-    const other = new Map(b!.days.map((d, i) => [d, i]));
-    const half = (x: DayResult["returns"], y: DayResult["returns"]) =>
-      a!.days.map((d, i) => (x[i]! + (y[other.get(d) ?? -1] ?? 0)) / 2);
-    return { days: a!.days, returns: half(a!.returns, b!.returns), exposure: half(a!.exposure, b!.exposure) };
+    return average(a!, b!);
   };
   for (const c of ["BTC", "ETH"]) {
     const s = usSessions(coins.get(c)!, calendar);
-    describe(`3 alone: ${c}`, dayTrade(s, madeUpFunds(s, 2), { ...rules, leverage: 2 }));
+    describe(`3 alone: ${c}`, dayTrade(s, madeUpFunds(s, 2), rules));
   }
   await judge("3 Day trade Bitcoin and Ether in US hours", both({}), both({ cost: 0.0006 }), [both({ width: 0.75 }), both({ width: 1.25 })]);
+
+  // The real funds. Of two that do the same job, the one with the smaller spread is used.
+  const FUNDS = { BTC: { up: ["BITX", "BITU"], down: ["SBIT"] }, ETH: { up: ["ETHU", "ETHT"], down: ["ETHD"] } };
+  const names = Object.values(FUNDS).flatMap((f) => [...f.up, ...f.down]);
+  const real = await realCosts(names, "2024-07");
+  const cheapest = (funds: string[]) => [...funds].sort((a, b) => real(a, "2026") - real(b, "2026"))[0]!;
+  const chosen = Object.fromEntries(Object.entries(FUNDS).map(([c, f]) => [c, { up: cheapest(f.up), down: cheapest(f.down) }]));
+  console.log("  funds with the smaller spread:", JSON.stringify(chosen));
+  const prices = new Map<string, Session[]>();
+  for (const m of await loadMinutes(Object.values(chosen).flatMap((f) => [f.up, f.down]), END)) {
+    prices.set(m.symbol, sessions(m, calendar));
+    const s = prices.get(m.symbol)!;
+    console.log(`  ${m.symbol} trades since ${s[0]!.day}, $${(median(s.slice(-60).map((x) => x.dollars.at(-1)!)) / 1e6).toFixed(0)}m a day lately`);
+  }
+  const began = [...prices.values()].map((s) => s[0]!.day).sort().at(-1)!;
+  const variant = (funds: "real" | "made up", source: "Binance" | "Alpaca", more: Options = {}, from = began) => {
+    const [a, b] = (["BTC", "ETH"] as const).map((c) => {
+      const s = usSessions(coins.get(c)!, calendar);
+      const { up, down } = chosen[c]!;
+      const madeUp = madeUpFunds(s, 2);
+      const fund = funds === "real" ? firstOf(realFunds(s, prices.get(up)!, prices.get(down)!), madeUp) : madeUp;
+      const cost = (day: string, side: Side) => real(side === 1 ? up : down, day);
+      const bars = source === "Alpaca" ? { bars: s.map((x) => alpaca.get(c)!.get(x.day) ?? []) } : {};
+      return dayTrade(s, fund, rules, { cost, ...bars, ...more });
+    });
+    const r = average(a!, b!);
+    const at = r.days.flatMap((d, i) => (d >= from ? [i] : []));
+    const pick = (x: number[]) => at.map((i) => x[i]!);
+    return { days: at.map((i) => r.days[i]!), returns: pick(r.returns), exposure: pick(r.exposure), up: pick(r.up), down: pick(r.down) };
+  };
+  const alpaca = new Map<string, Map<string, Bar[]>>();
+  const early = new Date(Date.parse(began) - 40 * DAY).toISOString().slice(0, 10);
+  for (const c of ["BTC", "ETH"]) alpaca.set(c, await loadCoinBars(`${c}/USD`, early, END, calendar));
+  const empty = [...alpaca.get("BTC")!.values()].flat().filter((b) => !b.volume).length;
+  console.log("  half hours without a single Bitcoin trade on Alpaca:", empty, "of", [...alpaca.get("BTC")!.values()].flat().length);
+  describe("3 since the real funds: made-up funds, Binance", variant("made up", "Binance"));
+  describe("3 since the real funds: real funds, Binance", variant("real", "Binance"));
+  describe("3 since the real funds: made-up funds, Alpaca", variant("made up", "Alpaca"));
+  const live = variant("real", "Alpaca");
+  describe("3 since the real funds: real funds, Alpaca", live);
+  byYear(live);
+  console.log("  real funds:", annual(live) > 0 && sharpe(live.returns, perYear(live)) >= 0.5 ? "pass" : "FAIL");
+  const whole = variant("real", "Binance", {}, "2016");
+  await atRealCosts("3 Day trade Bitcoin and Ether in US hours", whole);
+  console.log("  a year from rises", percent(mean(whole.up) * 252), "and from falls", percent(mean(whole.down) * 252));
+  for (const delay of [0, 2, 3, 5, 10]) describe(`  filled ${delay} minutes after the signal`, variant("real", "Binance", { delay }, "2016"));
+  versions = 0;
 }
 
 if (only.has(4)) {
@@ -368,7 +448,7 @@ if (only.has(9)) {
     });
     const held = weights[t]!.reduce((a, b) => a + b, 0);
     inside.days.push(day);
-    inside.returns.push(moves.reduce((s, r, i) => s + r * (weights[t]![i] || 0), 0));
+    inside.returns.push(moves.reduce((s, r, i) => (weights[t]![i] ? s + r * weights[t]![i]! : s), 0));
     plain.days.push(day);
     plain.returns.push(moves[0]!);
     paid.days.push(day);
@@ -459,6 +539,13 @@ if (only.has(11)) {
   describe("11 without the market filter", stockMomentum(table, rules, () => true, 0.001));
   describe("11 every week", stockMomentum(table, rules, above, 0.001, "week"));
   describe("11 hold 50", test({ hold: 50 }));
+  // Owning the whole list should look like the stock market. If it doesn't, the test is broken.
+  const count = versions;
+  describe("  check: own all 1,000", stockMomentum(table, { ...rules, hold: 1000 }, () => true, 0.001));
+  describe("  check: own the 100 most traded", stockMomentum(table, { ...rules, universe: 100, hold: 100 }, () => true, 0.001));
+  const market = closes.map((c, i) => (i ? c / closes[i - 1]! - 1 : 0));
+  describe("  check: the S&P 500 fund", { days: main.days, returns: market.slice(-main.days.length) });
+  versions = count;
   await judge("11 Buy the strongest stocks", main, test({}, 0.002), [test({ from: 189 }), test({ from: 315 })]);
   console.log("turnover a year", main.turnover.toFixed(1), "| ended by delisting", main.delisted.join(", "));
   console.log("biggest days", main.jumps.map((j) => `${j.symbol} ${j.day} ${percent(j.move).trim()}`).join(", "));

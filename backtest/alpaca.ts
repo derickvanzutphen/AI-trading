@@ -196,6 +196,38 @@ export async function loadTable(symbols: readonly string[], days: readonly strin
   };
 }
 
+/** Half-hour bars of a coin from Alpaca's own market in US hours, keyed by day. */
+export async function loadCoinBars(
+  pair: string, from: string, end: string, calendar: ReadonlyMap<string, number>,
+): Promise<Map<string, Bar[]>> {
+  await mkdir(DIR, { recursive: true });
+  const file = `${DIR}/${pair.replace("/", "")}-30min-${from}-${end}.json`;
+  let raw: RawBar[] = [];
+  try {
+    raw = JSON.parse(await readFile(file, "utf8")) as RawBar[];
+  } catch {
+    for (let token: string | null = ""; token !== null;) {
+      const page: Page = await get<Page>("https://data.alpaca.markets/v1beta3/crypto/us/bars", {
+        symbols: pair, timeframe: "30Min", start: from, end, limit: "10000", ...(token && { page_token: token }),
+      });
+      raw.push(...page.bars?.[pair] ?? []);
+      token = page.next_page_token;
+    }
+    await writeFile(file, JSON.stringify(raw));
+  }
+  const out = new Map<string, Bar[]>();
+  for (const b of raw) {
+    const at = Date.parse(b.t);
+    const day = b.t.slice(0, 10);
+    const minute = (at % DAY) / 60_000 - behind(Math.floor(at / DAY)) - OPEN;
+    if (minute < 0 || minute >= (calendar.get(day) ?? 0)) continue;
+    const end = OPEN + minute + 30;
+    const mark = `${String(Math.floor(end / 60)).padStart(2, "0")}:${String(end % 60).padStart(2, "0")}`;
+    out.set(day, [...out.get(day) ?? [], { day, mark, open: b.o, close: b.c, vwap: b.vw, volume: b.v }]);
+  }
+  return out;
+}
+
 /** Daily closes, adjusted for splits and dividends, keyed by day. */
 export async function loadDaily(symbols: readonly string[], end: string) {
   await mkdir(DIR, { recursive: true });
