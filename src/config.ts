@@ -50,8 +50,8 @@ export const config: Config = {
     gross: 1,
     dailyLoss: 0.08,
     stop: 0.5,
-    /** Tested and left off: braking from a 20% fall cost 4 points of return a year and made the
-     *  deepest fall only 2 points smaller. */
+    /** Tested and left off: braking from a 20% fall cost 4 points of return a year and
+     *  barely changed the deepest fall. */
     brake: null,
   },
 

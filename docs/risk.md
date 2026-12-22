@@ -23,20 +23,20 @@ The backtest checks limits once an hour, and the live desk once a minute. In a s
 
 | | All years | Since 2022 |
 | --- | --- | --- |
-| Return a year | 53% | 15% |
-| Chance of a losing year | 15% | 37% |
-| Chance of a fall of 30% or more within a year | 23% | 33% |
-| Chance of a fall of 50% or more within a year | 0.5% | 1.5% |
+| Return a year | 54% | 16% |
+| Chance of a losing year | 15% | 36% |
+| Chance of a fall of 30% or more within a year | 23% | 32% |
+| Chance of a fall of 50% or more within a year | 0.5% | 1.4% |
 
 The chances come from 5,000 possible years, made by reshuffling blocks of about ten days so that losing streaks stay together.
 
-One day in 20 loses 2.6% or more, and those days lose 4.4% on average. One day in 100 loses 5.3% or more.
+One day in 20 loses 2.6% or more, and those days lose 4.4% on average. One day in 100 loses 5.4% or more.
 
 ## Main risks
 
 | Risk | Why it matters | What limits it | What is left |
 | --- | --- | --- | --- |
-| **The edge is fading** | Most of the profit came before 2022. On the years since then, the chance that the edge is more than luck is only 22%. | Live results are public and compared with Bitcoin, the S&P 500 and quant funds | High |
+| **The edge is fading** | Most of the profit came before 2022. On the years since then, the chance that the edge is more than luck is only 23%. | Live results are public and compared with Bitcoin, the S&P 500 and quant funds | High |
 | **All coins fall together** | The desk's daily returns have a 0.68 correlation with Bitcoin's | Trends that turn down are sold, and there is no borrowing | High |
 | **Picking winners afterwards** | Solana was chosen knowing that it survived. The three most traded coins of each month, chosen without that knowledge, made 45% a year. | Shown next to the headline number | Medium |
 | **Too many attempts** | The best of many versions looks good by luck | All 30 versions are published and counted in the luck test, which gives 96% | Medium |

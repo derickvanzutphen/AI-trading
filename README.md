@@ -8,7 +8,7 @@ A trading bot that runs day and night on real prices with fake money. It takes b
 </picture>
 
 > [!IMPORTANT]
-> This is a backtest, not a live record. It made 53% a year since 2019 but only 15% a year since 2022, and it lost money in 2022, 2025 and 2026. Read [the risk assessment](docs/risk.md) before you believe the big number.
+> This is a backtest, not a live record. It made 54% a year since 2019 but only 16% a year since 2022, and it lost money in 2022, 2025 and 2026. Read [the risk assessment](docs/risk.md) before you believe the big number.
 
 ## How it works
 
@@ -40,7 +40,7 @@ Prices are real and hourly, from January 2019 to November 2026. Every trade pays
 
 | | Return a year | Since 2022 | Deepest fall | Sharpe ratio |
 | --- | --- | --- | --- | --- |
-| **Nightdesk as configured** | 53% | 15% | 39% | 1.35 |
+| **Nightdesk as configured** | 54% | 16% | 38% | 1.35 |
 | Hold Bitcoin | 42% | 5% | 77% | 0.88 |
 | Same rules, three most traded coins of each month | 45% | 12% | 40% | 1.13 |
 | Same rules, four times the position size | 58% | −2% | 66% | 1.12 |
@@ -50,7 +50,7 @@ Prices are real and hourly, from January 2019 to November 2026. Every trade pays
 - **More risk stops paying.** Four times the position size left the long-run return almost unchanged, turned the return since 2022 negative and deepened the worst fall to 66%.
 - **Day trading crypto fails on fees alone.** The same strategy goes from +31% a year to −78% once each trade costs 0.27%.
 - **Machine learning didn't earn its place.** Boosted trees retrained every six months had a small amount of real skill, and trading on it cost more than it made.
-- **A drawdown brake wasn't worth its price.** Shrinking positions from a 20% fall gave up about 4 points of return a year to make the deepest fall about 2 points smaller.
+- **A drawdown brake wasn't worth its price.** Shrinking positions from a 20% fall gave up about 4 points of return a year and barely changed the deepest fall.
 
 All 30 versions are in [`site/data/trials`](site/data/trials), including the bad ones.
 
