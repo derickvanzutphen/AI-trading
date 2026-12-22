@@ -12,8 +12,10 @@ export class Exchange {
   cash = 100_000;
   readonly units = new Map<string, number>();
   readonly orders: { id: string; symbol: string; side: string; value: number }[] = [];
-  /** Set to make the next order fail. */
-  refuse = false;
+  /** Set to make every order fail, or every order in one symbol. */
+  refuse: boolean | string = false;
+  /** Companies on the pretend stock market. */
+  listed: string[] = [];
   /** Age of every quote, in milliseconds. */
   delay = 0;
   /** Every fill is this much worse than the price on screen. */
@@ -35,6 +37,9 @@ export class Exchange {
     return value;
   }
 
+  /** Requests since the counter was last set to zero. */
+  requests = 0;
+
   get open(): boolean {
     const { time } = newYork(this.now);
     const weekday = new Date(this.now).getUTCDay();
@@ -42,6 +47,7 @@ export class Exchange {
   }
 
   readonly fetch: typeof fetch = async (input, init) => {
+    this.requests++;
     const url = new URL(String(input));
     const { status, body } = this.#answer(url, init?.method ?? "GET", init?.body as string);
     return new Response(JSON.stringify(body), { status });
@@ -71,13 +77,20 @@ export class Exchange {
       if (!units) return { status: 404, body: {} };
       return this.#fill(symbol, "sell", units * this.#price(symbol, this.now));
     }
+    if (path === "/v2/assets") {
+      return ok(this.listed.map((symbol) => ({
+        symbol, name: `${symbol} Inc. Common Stock`, exchange: "NASDAQ", tradable: true, fractionable: true,
+      })));
+    }
+    if (path === "/v2/orders" && method === "GET") {
+      return ok(this.orders.map((o) => this.#order(o.id, o.symbol, o.side)));
+    }
     if (path === "/v2/orders") {
       const o = JSON.parse(body) as Record<string, string>;
       if (this.#seen.has(o["client_order_id"]!)) return { status: 422, body: { message: "duplicate" } };
       this.#seen.add(o["client_order_id"]!);
       return this.#fill(o["symbol"]!.replace("/", ""), o["side"]!, Number(o["notional"]));
     }
-    if (path.startsWith("/v2/orders/")) return ok(this.#order(path.split("/").at(-1)!, "", ""));
     if (path.endsWith("/latest/quotes")) {
       return ok({ quotes: Object.fromEntries(ask("symbols").split(",").map((s) => {
         const p = this.#price(s.replace("/", ""), this.now);
@@ -85,8 +98,8 @@ export class Exchange {
       })) });
     }
     if (path.endsWith("/trades/latest")) {
-      const symbol = path.split("/")[3]!;
-      return ok({ trade: { p: this.#price(symbol, this.now), t: new Date(this.now).toISOString() } });
+      return ok({ trades: Object.fromEntries(ask("symbols").split(",").map((s) =>
+        [s, { p: this.#price(s, this.now), t: new Date(this.now).toISOString() }])) });
     }
     if (path.endsWith("/bars")) {
       const end = Math.min(this.now, url.searchParams.has("end") ? Date.parse(ask("end")) + DAY - 1 : this.now);
@@ -100,7 +113,8 @@ export class Exchange {
   }
 
   #bars(symbol: string, start: number, end: number, timeframe: string) {
-    const length = timeframe === "1Day" ? DAY : HOUR / 2;
+    // A month has another length each time, so the pretend market counts it as 30 days.
+    const length = { "1Month": 30 * DAY, "1Day": DAY }[timeframe] ?? HOUR / 2;
     const out = [];
     for (let t = Math.ceil(start / length) * length; t < end; t += length) {
       const c = this.#price(symbol, Math.min(t + length, this.now));
@@ -110,7 +124,7 @@ export class Exchange {
   }
 
   #fill(symbol: string, side: string, value: number) {
-    if (this.refuse) return { status: 403, body: { message: "insufficient balance" } };
+    if (this.refuse === true || this.refuse === symbol) return { status: 403, body: { message: "insufficient balance" } };
     if (side === "buy" && value > this.cash) return { status: 403, body: { message: "no cash" } };
     const price = this.#price(symbol, this.now) * (1 + (side === "buy" ? this.slippage : -this.slippage));
     const had = this.units.get(symbol) ?? 0;

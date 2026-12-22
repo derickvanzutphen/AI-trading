@@ -1,10 +1,13 @@
 /** A small client for Alpaca's market data and paper-trading account. */
 
 import type { Bar } from "../core/intraday.ts";
+import { type Asset, type Company, isCompany } from "../core/stocks.ts";
 
 const DATA = "https://data.alpaca.markets";
 /** Hard-coded: this project cannot reach a real-money account. */
 const PAPER = "https://paper-api.alpaca.markets";
+/** Symbols in one question about every company. */
+const SWEEP = 1000;
 
 export interface Account {
   equity: number;
@@ -26,6 +29,8 @@ export interface Position {
   /** Profit or loss since it was bought, as a share of what it cost. */
   gain: number;
 }
+
+export interface Listing extends Company { name: string }
 
 export interface Order {
   id: string;
@@ -73,6 +78,8 @@ export function newYorkTime(day: string, time: string): number {
 }
 
 export class Alpaca {
+  /** Requests so far. The desk sets it back to zero every minute. */
+  requests = 0;
   readonly #headers: Record<string, string>;
   readonly #fetch: typeof fetch;
 
@@ -85,6 +92,7 @@ export class Alpaca {
     // Only reads are retried, so an order can never be sent twice.
     const attempts = init.method ? 1 : 3;
     for (let attempt = 1; ; attempt++) {
+      this.requests++;
       const r = await this.#fetch(url, {
         ...init,
         headers: { ...this.#headers, "content-type": "application/json" },
@@ -164,10 +172,41 @@ export class Alpaca {
     ]));
   }
 
-  async lastTrade(symbol: string): Promise<{ price: number; at: number }> {
-    const { trade } = await this.#call<{ trade: { p: number; t: string } }>(
-      `${DATA}/v2/stocks/${symbol}/trades/latest?feed=iex`);
-    return { price: trade.p, at: Date.parse(trade.t) };
+  /** Latest trades in real time. The free plan sees one exchange, IEX, for every US stock. */
+  async lastTrades(symbols: readonly string[]): Promise<Map<string, { price: number; at: number }>> {
+    const { trades } = await this.#call<{ trades: Record<string, { p: number; t: string }> }>(
+      `${DATA}/v2/stocks/trades/latest?feed=iex&symbols=${symbols.join(",")}`);
+    return new Map(Object.entries(trades).map(([s, t]) => [s, { price: t.p, at: Date.parse(t.t) }]));
+  }
+
+  /**
+   * Every US company that can be bought by the dollar, with what it takes to rank them. `before`
+   * and `after` are the two trading days whose prices are compared. Dollars traded are counted by
+   * the month, from the month of `since` on.
+   */
+  async companies(since: string, before: string, after: string, end: string): Promise<Listing[]> {
+    const assets = await this.#call<(Asset & { tradable: boolean; fractionable: boolean })[]>(
+      `${PAPER}/v2/assets?status=active&asset_class=us_equity`);
+    const names = new Map(assets.filter((a) => a.tradable && a.fractionable && isCompany(a))
+      .map((a) => [a.symbol, a.name]));
+    const symbols = [...names.keys()].sort();
+    const out: Listing[] = [];
+    for (let i = 0; i < symbols.length; i += SWEEP) {
+      const batch = symbols.slice(i, i + SWEEP).join(",");
+      const ask = (timeframe: string, start: string, stop: string) => this.#bars("/v2/stocks/bars", {
+        symbols: batch, timeframe, start, end: stop, feed: "sip", adjustment: "all",
+      });
+      const [months, first, last] = await Promise.all([
+        ask("1Month", since, end), ask("1Day", before, before), ask("1Day", after, after),
+      ]);
+      for (const [symbol, bars] of Object.entries(months)) {
+        const [from, to] = [first[symbol]?.[0]?.c, last[symbol]?.[0]?.c];
+        if (!from || !to) continue;
+        const dollars = bars.reduce((sum, b) => sum + b.vw * b.v, 0);
+        out.push({ symbol, name: names.get(symbol)!, dollars, before: from, after: to });
+      }
+    }
+    return out;
   }
 
   // Paper account
@@ -209,8 +248,10 @@ export class Alpaca {
     }
   }
 
-  async order(id: string): Promise<Order> {
-    return order(await this.#call(`${PAPER}/v2/orders/${id}`));
+  /** The latest orders as they stand now, by id. */
+  async orders(): Promise<Map<string, Order>> {
+    const rows = await this.#call<unknown[]>(`${PAPER}/v2/orders?status=all&limit=200`);
+    return new Map(rows.map(order).map((o) => [o.id, o]));
   }
 
   async #submit(body: Record<string, string>, id: string): Promise<Order> {

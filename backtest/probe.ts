@@ -1,6 +1,6 @@
 /** What a live scan of every US company would need from Alpaca. */
 
-import { isCompany } from "./alpaca.ts";
+import { isCompany } from "../src/core/stocks.ts";
 
 const headers = {
   "APCA-API-KEY-ID": process.env["ALPACA_KEY_ID"]!.trim(), "APCA-API-SECRET-KEY": process.env["ALPACA_SECRET_KEY"]!.trim(),

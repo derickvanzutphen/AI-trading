@@ -5,10 +5,10 @@ import { config } from "../src/config.ts";
 import { correlation } from "../src/core/analysis.ts";
 import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
 import { mean, sharpe, std, summarise } from "../src/core/stats.ts";
-import { calm, type StockRules } from "../src/core/stocks.ts";
+import { calm, isCompany, type StockRules } from "../src/core/stocks.ts";
 import { type Leg, signal as share } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
-import { companies, isCompany, loadCalendar, loadDaily, loadMinutes, loadTable, type Session, sessions } from "./alpaca.ts";
+import { listings, loadCalendar, loadDaily, loadMinutes, loadTable, type Session, sessions } from "./alpaca.ts";
 import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
 import { dayTrade, madeUpFunds, realFunds } from "./daytrade.ts";
@@ -352,7 +352,7 @@ if (only.has(10)) {
 }
 
 if (only.has(11)) {
-  const all = await companies();
+  const all = await listings();
   const list = all.filter(isCompany);
   const known = ["TWTR", "ATVI", "SIVB", "FRC", "XLNX", "CELG", "AGN", "WFM", "VMW", "SPLK", "ABMD", "TIF", "CERN", "BBBY", "YHOO"];
   console.log("assets", all.length, "| companies", list.length, "of which delisted", list.filter((a) => a.status !== "active").length,

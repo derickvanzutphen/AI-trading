@@ -7,11 +7,12 @@
  */
 
 import type { Config } from "../config.ts";
-import { type OrderPlan, planOrders } from "../core/book.ts";
+import { type Bands, type OrderPlan, planOrders } from "../core/book.ts";
 import { type Outlook, outlook, step, warmUp, weigh } from "../core/crypto.ts";
 import type { Side } from "../core/intraday.ts";
 import { choose, holdings, prepare, type Setup } from "../core/nasdaq.ts";
 import { assess, constrain, opening, type RiskState, type Ruling } from "../core/risk.ts";
+import { calm, strongest } from "../core/stocks.ts";
 import type { Leg } from "../core/trend.ts";
 import {
   type Alpaca, AlpacaError, type Clock, newYork, type Order, plain, type Position,
@@ -27,12 +28,33 @@ const STALE = 10 * MINUTE;
 const SMALLEST = 0.005;
 /** Alpaca's fee for a market order on a coin. Stocks and funds are free of commission. */
 const COIN_FEE = 0.0025;
+/** Cloudflare's free plan allows 50 requests a minute. */
+const REQUESTS = 48;
+/** Prices before the orders, the cash that is left, and up to five looks at each side's fills. */
+const AROUND_ORDERS = 13;
+/** New York time at which the rush of the market's open is over. */
+const SETTLED = "09:45";
+/** How long the stock pod keeps trying to reach its new picks. */
+const PATIENCE = 30 * MINUTE;
 
 interface CryptoState {
   day: string;
   hour: number;
   coins: Record<string, { legs: Leg[]; view: Outlook; weight: number }>;
 }
+
+interface StockState {
+  /** New York day of the last look at the market, and month of the last choice. */
+  day: string;
+  month: string;
+  /** Whether the S&P 500 is above its long average. */
+  calm: boolean;
+  picks: { symbol: string; name: string }[];
+  /** Until this moment, orders go out to get from the old picks to the new ones. */
+  until: number;
+}
+
+type Pod = "crypto" | "nasdaq" | "stocks";
 
 /** One line of the holdings on the website. */
 interface Holding {
@@ -76,6 +98,7 @@ export class Desk {
   }
 
   async tick(now: number): Promise<void> {
+    this.#alpaca.requests = 0;
     const [account, positions, clock] = await Promise.all([
       this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.clock(),
     ]);
@@ -95,18 +118,26 @@ export class Desk {
     })));
 
     await this.#guard(now, "benchmarks", () => this.#benchmarks(now));
-    const crypto = await this.#guard(now, "crypto", () => this.#crypto(now));
-    const nasdaq = await this.#guard(now, "nasdaq", () => this.#nasdaq(now, clock));
+    const held = new Map(positions.map((p) => [p.symbol, p.value]));
+    const due: Record<Pod, boolean> = {
+      crypto: await this.#guard(now, "crypto", () => this.#crypto(now)),
+      nasdaq: await this.#guard(now, "nasdaq", () => this.#nasdaq(now, clock)),
+      stocks: await this.#guard(now, "stocks", () => this.#stocks(now, clock, held)),
+    };
     if (this.#paused) return;
 
-    const targets = constrain(this.#targets(), ruling.size, this.#config.limits);
-    const { bands, limits } = this.#config;
-    const held = new Map(positions.map((p) => [p.symbol, p.value]));
-    const orders = planOrders(account.equity, held, targets, bands, limits.single)
-      .filter((o) => clock.open || !this.#isFund(o.symbol))
+    const { bands, limits, stocks } = this.#config;
+    const targets = constrain(this.#targets(now, held, account.equity), ruling.size, limits);
+    const plan = (pods: Pod[], within: Bands) => {
+      const [own, wanted] = [held, targets].map((m) =>
+        new Map([...m].filter(([symbol]) => pods.includes(this.#pod(symbol)))));
+      return planOrders(account.equity, own!, wanted!, within, limits.single);
+    };
+    const orders = [...plan(["crypto", "nasdaq"], bands), ...plan(["stocks"], stocks.bands)]
+      .filter((o) => clock.open || this.#pod(o.symbol) === "crypto")
       // Getting out never waits for the next decision. That covers a limit that was just hit and
       // a sale that failed a minute ago.
-      .filter((o) => crypto || nasdaq || o.close);
+      .filter((o) => o.close || due[this.#pod(o.symbol)]);
     await this.#execute(now, orders, account.equity, positions);
   }
 
@@ -207,22 +238,55 @@ export class Desk {
     const bars = await this.#alpaca.halfHours(rules.signal, day, null, "iex");
     const today = bars.filter((b) => b.day === day && b.mark <= mark);
     if (today.at(-1)?.mark !== mark) throw new Error(`the ${mark} bar isn't out yet`);
-    const trade = await this.#alpaca.lastTrade(rules.signal);
-    if (now - trade.at > STALE) throw new Error(`no fresh price for ${rules.signal}`);
+    const trade = (await this.#alpaca.lastTrades([rules.signal])).get(rules.signal);
+    if (!trade || now - trade.at > STALE) throw new Error(`no fresh price for ${rules.signal}`);
     const side = choose(state.side, today, trade.price, state.setup);
     this.#store.set("nasdaq", { ...state, mark, side });
     return side !== state.side;
   }
 
-  #isFund(symbol: string): boolean {
-    return symbol === this.#config.nasdaq.up || symbol === this.#config.nasdaq.down;
+  // Stocks
+
+  /** Looks at the market once a day and chooses again on the first trading day of a month. */
+  async #stocks(now: number, clock: Clock, held: ReadonlyMap<string, number>): Promise<boolean> {
+    const rules = this.#config.stocks;
+    if (!rules.share || !clock.open) return false;
+    const { day, time } = newYork(now);
+    let state = this.#store.get<StockState>("stocks");
+    if (state?.day !== day && time >= SETTLED) {
+      const history = await this.#alpaca.stockDaily(
+        [rules.market], utcDay(now - 2 * rules.from * DAY), utcDay(now - DAY));
+      const past = history.get(rules.market)!.filter((b) => b.day < day);
+      const up = calm(past.map((b) => b.close), rules.average);
+      const month = day.slice(0, 7);
+      const fresh = month !== state?.month;
+      let picks = up && state ? state.picks : [];
+      if (up && fresh) {
+        const back = (days: number) => past.at(-1 - days)!.day;
+        const all = await this.#alpaca.companies(
+          `${back(62).slice(0, 7)}-01`, back(rules.from), back(rules.to), back(0));
+        picks = strongest(all, rules).map(({ symbol, name }) => ({ symbol, name }));
+        this.#store.log(now, "info",
+          `Ranked ${all.length} US companies and chose ${picks.length} for the month`);
+      }
+      const empty = !picks.some((p) => held.has(p.symbol));
+      state = { day, month, calm: up, picks, until: picks.length && (fresh || empty) ? now + PATIENCE : 0 };
+      this.#store.set("stocks", state);
+    }
+    return state !== null && now < state.until;
   }
 
   // Orders
 
-  /** Target weights of both pods, keyed by symbol without a slash. */
-  #targets(): Map<string, number> {
+  #pod(symbol: string): Pod {
     const { crypto, nasdaq } = this.#config;
+    if (crypto.pairs.some((p) => plain(p) === symbol)) return "crypto";
+    return symbol === nasdaq.up || symbol === nasdaq.down ? "nasdaq" : "stocks";
+  }
+
+  /** Target weights of every pod, keyed by symbol without a slash. */
+  #targets(now: number, held: ReadonlyMap<string, number>, equity: number): Map<string, number> {
+    const { crypto, nasdaq, stocks } = this.#config;
     const targets = new Map<string, number>();
     const coins = this.#store.get<CryptoState>("crypto")?.coins ?? {};
     for (const pair of crypto.pairs) {
@@ -234,45 +298,66 @@ export class Desk {
         targets.set(symbol, weight * nasdaq.share);
       }
     }
+    // Between two choices a stock keeps the weight it has grown or shrunk to.
+    const chosen = this.#store.get<StockState>("stocks");
+    const picks = stocks.share && chosen ? chosen.picks.map((p) => p.symbol) : [];
+    for (const [symbol, value] of held) {
+      if (this.#pod(symbol) === "stocks") {
+        targets.set(symbol, picks.includes(symbol) ? value / equity : 0);
+      }
+    }
+    if (chosen && now < chosen.until) {
+      for (const symbol of picks) targets.set(symbol, stocks.share / stocks.hold);
+    }
     return targets;
   }
 
   async #execute(
     now: number, orders: OrderPlan[], equity: number, positions: Position[],
   ): Promise<void> {
-    if (!orders.length) return;
+    // What doesn't fit in this minute's requests goes out in the next one.
+    const room = Math.max(0, REQUESTS - this.#alpaca.requests - AROUND_ORDERS);
+    const batch = orders.sort((a, b) => Number(a.side === "buy") - Number(b.side === "buy")).slice(0, room);
+    if (!batch.length) return;
+    const screen = await this.#screen(now, batch);
+    const name = (symbol: string) => this.#config.crypto.pairs.find((p) => plain(p) === symbol) ?? symbol;
     // The same minute can never send the same order twice, even after a crash and a retry.
     const slot = Math.floor(now / MINUTE);
-    const screen = await this.#screen(now, orders);
-    for (const order of orders) {
-      const { symbol, side } = order;
-      const pair = this.#config.crypto.pairs.find((p) => plain(p) === symbol);
-      const id = `${this.#config.run}-${slot}-${symbol}-${side}`;
-      const pod = pair ? "crypto" : "nasdaq";
-      try {
-        let value = order.value;
-        if (side === "buy") {
-          const { spendable } = await this.#alpaca.account();
-          value = Math.min(value, spendable * 0.99);
-          if (value < equity * SMALLEST) continue;
+    // Sales go first and are given time to fill, because their cash pays for the purchases.
+    for (const side of ["sell", "buy"] as const) {
+      const planned = batch.filter((o) => o.side === side);
+      if (!planned.length) continue;
+      let cash = side === "buy" ? (await this.#alpaca.account()).spendable * 0.99 : Infinity;
+      const sent: { order: Order; value: number }[] = [];
+      for (const { symbol, close, value: wanted } of planned) {
+        const value = Math.min(wanted, cash);
+        if (side === "buy" && value < equity * SMALLEST) continue;
+        try {
+          const order = close ? await this.#alpaca.close(symbol)
+            : await this.#alpaca[side](name(symbol), value, `${this.#config.run}-${slot}-${symbol}-${side}`);
+          this.#store.set(`refused:${symbol}`, null);
+          if (!order) continue;
+          sent.push({ order: { ...order, symbol }, value });
+          cash -= value;
+        } catch (error) {
+          if (!(error instanceof AlpacaError)) throw error;
+          if (this.#store.get(`refused:${symbol}`) === error.message) continue;
+          this.#store.set(`refused:${symbol}`, error.message);
+          this.#store.log(now, "warning", `Order to ${side} ${symbol} was refused. ${error.message}`);
         }
-        const name = pair ?? symbol;
-        const sent = order.close
-          ? await this.#alpaca.close(symbol)
-          : await this.#alpaca[side](name, value, id);
-        if (!sent) continue;
-        const { status, filledPrice } = await this.#settle(sent);
+      }
+      const filled = await this.#settle(sent.map((s) => s.order));
+      sent.forEach(({ order: { symbol }, value }, i) => {
+        const { id, status, filledPrice } = filled[i]!;
+        const pod = this.#pod(symbol);
         const seen = screen.get(symbol);
         const slip = seen && filledPrice ? (side === "buy" ? 1 : -1) * (filledPrice / seen - 1) : null;
-        this.#store.addTrade(sent.id, {
-          at: now, pod, symbol: name, side, weight: value / equity, status,
+        this.#store.addTrade(id, {
+          at: now, pod, symbol: name(symbol), side, weight: value / equity, status,
           gain: side === "sell" ? positions.find((p) => p.symbol === symbol)?.gain ?? null : null,
-          cost: slip === null ? null : slip + (pair ? COIN_FEE : 0),
+          cost: slip === null ? null : slip + (pod === "crypto" ? COIN_FEE : 0),
         });
-      } catch (error) {
-        if (!(error instanceof AlpacaError)) throw error;
-        this.#store.log(now, "warning", `Order to ${side} ${symbol} was refused. ${error.message}`);
-      }
+      });
     }
   }
 
@@ -280,27 +365,26 @@ export class Desk {
   async #screen(now: number, orders: OrderPlan[]): Promise<Map<string, number>> {
     const symbols = orders.map((o) => o.symbol);
     const pairs = this.#config.crypto.pairs.filter((p) => symbols.includes(plain(p)));
+    const others = symbols.filter((s) => this.#pod(s) !== "crypto");
     const seen = new Map<string, number>();
     // Measuring must never hold up an order.
     await this.#guard(now, "prices", async () => {
-      if (pairs.length) {
-        for (const [pair, q] of await this.#alpaca.cryptoPrices(pairs)) seen.set(plain(pair), q.price);
-      }
-      for (const symbol of symbols.filter((s) => this.#isFund(s))) {
-        seen.set(symbol, (await this.#alpaca.lastTrade(symbol)).price);
-      }
+      const quotes = pairs.length ? await this.#alpaca.cryptoPrices(pairs) : [];
+      const trades = others.length ? await this.#alpaca.lastTrades(others) : [];
+      for (const [symbol, { price }] of [...quotes, ...trades]) seen.set(plain(symbol), price);
       return true;
     });
     return seen;
   }
 
-  /** Wait a few seconds for the fill, so that sales free their cash before the buys. */
-  async #settle(order: Order): Promise<Order> {
-    for (let i = 0; i < 5 && !FINAL.has(order.status); i++) {
+  /** Wait a few seconds for the fills, and return the orders as they stand then. */
+  async #settle(orders: Order[]): Promise<Order[]> {
+    for (let i = 0; i < 5 && orders.some((o) => !FINAL.has(o.status)); i++) {
       await this.#wait(1000);
-      order = await this.#alpaca.order(order.id);
+      const latest = await this.#alpaca.orders();
+      orders = orders.map((o) => latest.get(o.id) ?? o);
     }
-    return order;
+    return orders;
   }
 
   // Benchmarks
@@ -334,6 +418,7 @@ export class Desk {
     const store = this.#store;
     const crypto = store.get<CryptoState>("crypto");
     const nasdaq = store.get<NasdaqState>("nasdaq");
+    const stocks = store.get<StockState>("stocks");
     const { state: risk, ...ruling } = store.get<Ruling>("ruling") ?? { state: null };
     const minutes = store.equitySince(now - DAY);
     return {
@@ -353,6 +438,10 @@ export class Desk {
       nasdaq: {
         share: this.#config.nasdaq.share,
         ...(nasdaq && { day: nasdaq.day, mark: nasdaq.mark, side: nasdaq.side }),
+      },
+      stocks: {
+        share: this.#config.stocks.share, universe: this.#config.stocks.universe,
+        ...(stocks && { month: stocks.month, calm: stocks.calm, picks: stocks.picks }),
       },
       days: store.days(),
       today: minutes.filter((_, i) => i % 5 === 0 || i === minutes.length - 1),

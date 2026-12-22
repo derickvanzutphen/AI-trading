@@ -7,11 +7,13 @@ import type { CryptoRules } from "./core/crypto.ts";
 import type { Bands } from "./core/book.ts";
 import type { NasdaqRules } from "./core/nasdaq.ts";
 import type { Limits } from "./core/risk.ts";
+import type { StockRules } from "./core/stocks.ts";
 
 export interface Config {
   run: number;
   crypto: CryptoRules & { share: number; pairs: string[] };
   nasdaq: NasdaqRules & { share: number; signal: string };
+  stocks: StockRules & { share: number; market: string; bands: Bands };
   limits: Limits;
   bands: Bands;
 }
@@ -42,6 +44,19 @@ export const config: Config = {
     noiseDays: 14,
     /** Daily volatility the pod is sized for, as a share of its capital. */
     volatility: 0.02,
+  },
+
+  stocks: {
+    /** Stays at zero until this pod has passed the tests in docs/study.md. */
+    share: 0,
+    /** The fund that stands for the whole market. */
+    market: "SPY",
+    universe: 1000,
+    hold: 20,
+    from: 252,
+    to: 21,
+    average: 200,
+    bands: { relative: 0.25, absolute: 0 },
   },
 
   limits: {

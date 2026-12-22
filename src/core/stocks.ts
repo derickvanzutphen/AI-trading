@@ -27,6 +27,16 @@ export interface Company {
   after: number;
 }
 
+export interface Asset { symbol: string; name: string; exchange: string }
+
+const NOT_A_COMPANY = new RegExp("\\b(ETF|ETN|ETP|Fund|Funds|Trust|Notes?|Warrants?|Units?|Rights?|Preferred|Pfd|" +
+  "iShares|ProShares|Direxion|SPDR|Vanguard|Invesco|WisdomTree|Global X|First Trust|VanEck|GraniteShares|" +
+  "Bond|Index|Acquisition|Debentures?|Series [A-Z])\\b", "i");
+
+/** Leaves out funds, bonds, warrants and shell companies, which Alpaca lists as stocks too. */
+export const isCompany = (a: Asset): boolean => ["NYSE", "NASDAQ", "AMEX"].includes(a.exchange) &&
+  /^[A-Z]{1,5}(\.[A-Z])?$/.test(a.symbol) && !NOT_A_COMPANY.test(a.name);
+
 export const rise = (c: Company): number => c.after / c.before - 1;
 
 export function strongest<C extends Company>(companies: readonly C[], rules: StockRules): C[] {

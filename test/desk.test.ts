@@ -125,6 +125,76 @@ test("the Nasdaq pod trades a breakout and is flat before the close", async () =
   assert.ok(exchange.equity > 100_000);
 });
 
+const stocksOnly: Config = {
+  ...config, crypto: { ...config.crypto, share: 0 },
+  stocks: { ...config.stocks, share: 0.8, universe: 60, hold: 20 },
+};
+
+/** Sixty companies. The higher the number, the faster it rises. `fall` is when SPY collapses. */
+function stockMarket(settings: Config = stocksOnly, fall = Infinity) {
+  const made = setUp((symbol, at) => {
+    const days = (at - MONDAY) / (24 * HOUR);
+    if (symbol === "SPY") return 100 * Math.exp(0.0005 * days) * (at >= fall ? 0.7 : 1);
+    if (!/^S[A-Z]{2}$/.test(symbol)) return drift(0.01)(symbol, at);
+    const n = (symbol.charCodeAt(1) - 65) * 26 + symbol.charCodeAt(2) - 65;
+    // The leaders change places at the start of the year.
+    const late = at > Date.parse("2026-12-31T00:00:00Z") ? 60 - n : n;
+    return 50 * Math.exp(0.0001 * late * days);
+  }, settings);
+  made.exchange.listed = Array.from({ length: 60 }, (_, n) =>
+    `S${String.fromCharCode(65 + Math.floor(n / 26))}${String.fromCharCode(65 + (n % 26))}`);
+  return made;
+}
+
+test("owns the strongest companies in equal parts, bought once and by name", async () => {
+  const { exchange, store, open } = stockMarket();
+  const desk = open();
+  await run(desk, exchange, 14 * 60 + 40);
+  assert.equal(exchange.units.size, 0, "nothing before the open has settled, 14:45 in London");
+  await run(desk, exchange, 120);
+  assert.deepEqual([...exchange.units.keys()].sort(), exchange.listed.slice(-20).sort());
+  assert.equal(exchange.orders.length, 20);
+  assert.ok(exchange.orders.every((o) => Math.abs(o.value - 4000) < 1));
+  await run(desk, exchange, 4 * 24 * 60);
+  assert.equal(exchange.orders.length, 20, "no more trades until the next month");
+  assert.equal(desk.state(exchange.now).stocks.picks!.length, 20);
+  assert.equal(store.events(9).filter((e) => e.text.startsWith("Ranked 60")).length, 1);
+});
+
+test("sells every stock when the market falls under its average, and waits for next month", async () => {
+  const { exchange, open } = stockMarket(stocksOnly, MONDAY + 2.9 * 24 * HOUR);
+  const desk = open();
+  await run(desk, exchange, 2 * 24 * 60);
+  assert.equal(exchange.units.size, 20);
+  await run(desk, exchange, 3 * 24 * 60);
+  assert.equal(exchange.units.size, 0);
+  assert.equal(exchange.orders.length, 40);
+});
+
+test("a stock that is refused is reported once and doesn't hold up the others", async () => {
+  const { exchange, store, open } = stockMarket();
+  exchange.refuse = exchange.listed.at(-1)!;
+  await run(open(), exchange, 18 * 60);
+  assert.equal(exchange.units.size, 19);
+  assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 1);
+});
+
+test("coins and stocks together never use more than the account or Cloudflare's 50 requests", async () => {
+  const { exchange, open } = stockMarket({ ...stocksOnly, crypto: { ...config.crypto, share: 0.7 } });
+  const desk = open();
+  let most = 0;
+  for (let i = 0; i < 3 * 24 * 60; i++) {
+    exchange.requests = 0;
+    await desk.tick(exchange.now);
+    most = Math.max(most, exchange.requests);
+    exchange.now += MINUTE;
+    assert.ok(exchange.cash >= 0);
+  }
+  assert.ok(most <= 48, `${most} requests in one minute`);
+  assert.equal([...exchange.units.keys()].filter((s) => s.startsWith("S") && s !== "SOLUSD").length, 20);
+  assert.ok(exchange.units.has("BTCUSD"));
+});
+
 test("reports every holding, what each trade cost and what each sale made", async () => {
   const crash = MONDAY + 26 * HOUR;
   const { exchange, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1));

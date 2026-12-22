@@ -2,6 +2,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { Bar } from "../src/core/intraday.ts";
+import type { Asset } from "../src/core/stocks.ts";
 
 /** The free plan allows 200 requests a minute, and the live desk needs some of them. */
 const PER_MINUTE = 170;
@@ -19,7 +20,8 @@ interface RawBar { t: string; o: number; h: number; l: number; c: number; vw: nu
 
 interface Page { bars: Record<string, RawBar[]> | null; next_page_token: string | null }
 
-export interface Asset { symbol: string; name: string; exchange: string; status: string; tradable: boolean }
+/** A stock or fund, and whether it still trades. */
+export interface Listing extends Asset { status: string; tradable: boolean }
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 let slot = 0;
@@ -123,20 +125,15 @@ export async function loadMinutes(symbols: readonly string[], end: string): Prom
   });
 }
 
-const COMPANY = /^[A-Z]{1,5}(\.[A-Z])?$/;
-const NOT_A_COMPANY = new RegExp("\\b(ETF|ETN|ETP|Fund|Funds|Trust|Notes?|Warrants?|Units?|Rights?|Preferred|Pfd|" +
-  "iShares|ProShares|Direxion|SPDR|Vanguard|Invesco|WisdomTree|Global X|First Trust|VanEck|GraniteShares|" +
-  "Bond|Index|Acquisition|Debentures?|Series [A-Z])\\b", "i");
-
-/** Every company that traded on a big US exchange, including those that were later delisted. */
-export async function companies(): Promise<Asset[]> {
+/** Every stock and fund that has traded in the US, including those that were later delisted. */
+export async function listings(): Promise<Listing[]> {
   await mkdir(DIR, { recursive: true });
   const file = `${DIR}/assets.json`;
-  let all: Asset[];
+  let all: Listing[];
   try {
-    all = JSON.parse(await readFile(file, "utf8")) as Asset[];
+    all = JSON.parse(await readFile(file, "utf8")) as Listing[];
   } catch {
-    const lists = await Promise.all(["active", "inactive"].map((status) => get<Asset[]>(
+    const lists = await Promise.all(["active", "inactive"].map((status) => get<Listing[]>(
       "https://paper-api.alpaca.markets/v2/assets", { status, asset_class: "us_equity" })));
     all = lists.flat().map(({ symbol, name, exchange, status, tradable }) =>
       ({ symbol, name, exchange, status, tradable }));
@@ -144,9 +141,6 @@ export async function companies(): Promise<Asset[]> {
   }
   return all;
 }
-
-export const isCompany = (a: Asset): boolean => ["NYSE", "NASDAQ", "AMEX"].includes(a.exchange) &&
-  COMPANY.test(a.symbol) && !NOT_A_COMPANY.test(a.name);
 
 export interface Table {
   symbols: string[];
