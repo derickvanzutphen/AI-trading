@@ -1,18 +1,16 @@
 /** A small client for Alpaca's market data and paper-trading account. */
 
 import type { Bar } from "../core/intraday.ts";
-import { type Asset, type Company, isCompany } from "../core/stocks.ts";
 
 const DATA = "https://data.alpaca.markets";
 /** Hard-coded: this project cannot reach a real-money account. */
 const PAPER = "https://paper-api.alpaca.markets";
-/** Symbols in one question about every company. */
-const SWEEP = 1000;
 
 export interface Account {
   equity: number;
-  /** Cash that can buy anything, crypto included. */
-  spendable: number;
+  cash: number;
+  /** The part of the cash that can buy coins. Money from a fund sale only counts a day later. */
+  settled: number;
 }
 
 export interface Clock {
@@ -30,7 +28,7 @@ export interface Position {
   gain: number;
 }
 
-export interface Listing extends Company { name: string }
+export interface Quote { price: number; at: number }
 
 export interface Order {
   id: string;
@@ -59,6 +57,7 @@ export class AlpacaError extends Error {
 
 /** Alpaca writes pairs as BTC/USD in market data and as BTCUSD in positions. */
 export const plain = (symbol: string): string => symbol.replace("/", "");
+const isCoin = (symbol: string): boolean => symbol.includes("/");
 
 const NEW_YORK = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York", hourCycle: "h23",
@@ -78,8 +77,6 @@ export function newYorkTime(day: string, time: string): number {
 }
 
 export class Alpaca {
-  /** Requests so far. The desk sets it back to zero every minute. */
-  requests = 0;
   readonly #headers: Record<string, string>;
   readonly #fetch: typeof fetch;
 
@@ -92,7 +89,6 @@ export class Alpaca {
     // Only reads are retried, so an order can never be sent twice.
     const attempts = init.method ? 1 : 3;
     for (let attempt = 1; ; attempt++) {
-      this.requests++;
       const r = await this.#fetch(url, {
         ...init,
         headers: { ...this.#headers, "content-type": "application/json" },
@@ -136,23 +132,42 @@ export class Alpaca {
     ]));
   }
 
-  /** The middle of the best bid and ask, in real time. */
-  async cryptoPrices(pairs: readonly string[]): Promise<Map<string, { price: number; at: number }>> {
-    const { quotes } = await this.#call<{
-      quotes: Record<string, { bp: number; ap: number; t: string }>;
-    }>(`${DATA}/v1beta3/crypto/us/latest/quotes?symbols=${encodeURIComponent(pairs.join(","))}`);
-    return new Map(Object.entries(quotes)
-      .filter(([, q]) => q.bp > 0 && q.ap > 0)
-      .map(([p, q]) => [p, { price: (q.bp + q.ap) / 2, at: Date.parse(q.t) }]));
+  /**
+   * Prices in real time. For a coin it is the middle of the best bid and ask. For a fund it is the
+   * last trade on IEX, the one exchange that the free plan shows without a delay.
+   */
+  async prices(symbols: readonly string[]): Promise<Map<string, Quote>> {
+    const out = new Map<string, Quote>();
+    const coins = symbols.filter(isCoin);
+    const funds = symbols.filter((s) => !isCoin(s));
+    const [quotes, trades] = await Promise.all([
+      coins.length ? this.#call<{ quotes: Record<string, { bp: number; ap: number; t: string }> }>(
+        `${DATA}/v1beta3/crypto/us/latest/quotes?symbols=${encodeURIComponent(coins.join(","))}`) : null,
+      funds.length ? this.#call<{ trades: Record<string, { p: number; t: string }> }>(
+        `${DATA}/v2/stocks/trades/latest?feed=iex&symbols=${funds.join(",")}`) : null,
+    ]);
+    for (const [s, q] of Object.entries(quotes?.quotes ?? {})) {
+      if (q.bp > 0 && q.ap > 0) out.set(s, { price: (q.bp + q.ap) / 2, at: Date.parse(q.t) });
+    }
+    for (const [s, t] of Object.entries(trades?.trades ?? {})) out.set(s, { price: t.p, at: Date.parse(t.t) });
+    return out;
   }
 
-  /** Half-hour bars in regular hours. `sip` is the whole market, `iex` is live. */
-  async halfHours(
-    symbols: readonly string[], start: string, end: string | null, feed: "sip" | "iex",
-  ): Promise<Map<string, Bar[]>> {
-    const bars = await this.#bars("/v2/stocks/bars", {
-      symbols: symbols.join(","), timeframe: "30Min", start, feed, adjustment: "all", ...(end && { end }),
-    });
+  /**
+   * Half-hour bars in New York's regular hours, up to the day before `before`. Without it, they
+   * are the bars of today so far, which for a fund come from IEX instead of the whole market.
+   */
+  async halfHours(symbols: readonly string[], start: string, before?: string): Promise<Map<string, Bar[]>> {
+    const query = { timeframe: "30Min", start, ...(before && { end: `${before}T00:00:00Z` }) };
+    const coins = symbols.filter(isCoin).join(",");
+    const funds = symbols.filter((s) => !isCoin(s)).join(",");
+    const [a, b] = await Promise.all([
+      coins ? this.#bars("/v1beta3/crypto/us/bars", { ...query, symbols: coins }) : {},
+      funds ? this.#bars("/v2/stocks/bars", {
+        ...query, symbols: funds, adjustment: "all", feed: before ? "sip" : "iex",
+      }) : {},
+    ]);
+    const bars: Record<string, RawBar[]> = { ...a, ...b };
     return new Map(symbols.map((symbol) => [symbol, (bars[symbol] ?? []).flatMap((b) => {
       const opened = Date.parse(b.t);
       const { day, time } = newYork(opened);
@@ -172,43 +187,6 @@ export class Alpaca {
     ]));
   }
 
-  /** Latest trades in real time. The free plan sees one exchange, IEX, for every US stock. */
-  async lastTrades(symbols: readonly string[]): Promise<Map<string, { price: number; at: number }>> {
-    const { trades } = await this.#call<{ trades: Record<string, { p: number; t: string }> }>(
-      `${DATA}/v2/stocks/trades/latest?feed=iex&symbols=${symbols.join(",")}`);
-    return new Map(Object.entries(trades).map(([s, t]) => [s, { price: t.p, at: Date.parse(t.t) }]));
-  }
-
-  /**
-   * Every US company that can be bought by the dollar, with what it takes to rank them. `before`
-   * and `after` are the two trading days whose prices are compared. Dollars traded are counted by
-   * the month, from the month of `since` on.
-   */
-  async companies(since: string, before: string, after: string, end: string): Promise<Listing[]> {
-    const assets = await this.#call<(Asset & { tradable: boolean; fractionable: boolean })[]>(
-      `${PAPER}/v2/assets?status=active&asset_class=us_equity`);
-    const names = new Map(assets.filter((a) => a.tradable && a.fractionable && isCompany(a))
-      .map((a) => [a.symbol, a.name]));
-    const symbols = [...names.keys()].sort();
-    const out: Listing[] = [];
-    for (let i = 0; i < symbols.length; i += SWEEP) {
-      const batch = symbols.slice(i, i + SWEEP).join(",");
-      const ask = (timeframe: string, start: string, stop: string) => this.#bars("/v2/stocks/bars", {
-        symbols: batch, timeframe, start, end: stop, feed: "sip", adjustment: "all",
-      });
-      const [months, first, last] = await Promise.all([
-        ask("1Month", since, end), ask("1Day", before, before), ask("1Day", after, after),
-      ]);
-      for (const [symbol, bars] of Object.entries(months)) {
-        const [from, to] = [first[symbol]?.[0]?.c, last[symbol]?.[0]?.c];
-        if (!from || !to) continue;
-        const dollars = bars.reduce((sum, b) => sum + b.vw * b.v, 0);
-        out.push({ symbol, name: names.get(symbol)!, dollars, before: from, after: to });
-      }
-    }
-    return out;
-  }
-
   // Paper account
 
   async clock(): Promise<Clock> {
@@ -224,9 +202,9 @@ export class Alpaca {
   }
 
   async account(): Promise<Account> {
-    const a = await this.#call<{ equity: string; non_marginable_buying_power: string }>(
+    const a = await this.#call<{ equity: string; cash: string; non_marginable_buying_power: string }>(
       `${PAPER}/v2/account`);
-    return { equity: Number(a.equity), spendable: Number(a.non_marginable_buying_power) };
+    return { equity: Number(a.equity), cash: Number(a.cash), settled: Number(a.non_marginable_buying_power) };
   }
 
   async positions(): Promise<Position[]> {

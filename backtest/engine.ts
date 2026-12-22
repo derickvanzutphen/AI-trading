@@ -42,8 +42,8 @@ export interface Options {
   from: number;
   bands: Bands;
   limits?: Limits;
-  /** Symbols that only get the money that the others leave idle. */
-  last?: (symbol: string) => boolean;
+  /** Order in which symbols get room in the account. Later ones only use what is left idle. */
+  turn?: (symbol: string) => number;
   /** Called for every trade, with its size as a share of the account. */
   onTrade?: (step: number, symbol: number, side: "buy" | "sell", size: number) => void;
 }
@@ -86,7 +86,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
     strategy(t, price).forEach((w, i) => {
       if (w !== null) targets.set(symbols[i]!, w);
     });
-    const wanted = options.limits ? constrain(targets, size, options.limits, options.last) : targets;
+    const wanted = options.limits ? constrain(targets, size, options.limits, options.turn) : targets;
 
     pending = pending.filter((p) => p.until > t);
     for (const order of planOrders(equity, held, wanted, options.bands, options.limits?.single)) {

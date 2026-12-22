@@ -74,17 +74,17 @@ function slowdown(fall: number, brake: Limits["brake"]): number {
 const percent = (x: number): string => `${Math.abs(100 * x).toFixed(1)}%`;
 
 /**
- * Apply the size multiplier and the position limits to a set of target weights. Symbols that come
- * `last` only get the room that the others leave, so they can never force another position out.
+ * Apply the size multiplier and the position limits to a set of target weights. Room is handed out
+ * by `turn`, lowest first, so a later symbol can never force an earlier one out.
  */
 export function constrain(
   targets: ReadonlyMap<string, number>, size: number, limits: Limits,
-  last: (symbol: string) => boolean = () => false,
+  turn: (symbol: string) => number = () => 0,
 ): Map<string, number> {
   const out = new Map<string, number>();
   let room = limits.gross * size;
-  for (const turn of [false, true]) {
-    const group = [...targets].filter(([s]) => last(s) === turn)
+  for (const now of [...new Set([...targets.keys()].map(turn))].sort()) {
+    const group = [...targets].filter(([s]) => turn(s) === now)
       .map(([s, w]) => [s, Math.min(limits.single, Math.max(0, w)) * size] as const);
     const wanted = group.reduce((sum, [, w]) => sum + w, 0);
     const scale = wanted > room ? room / wanted : 1;

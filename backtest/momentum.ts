@@ -1,6 +1,6 @@
 /** Idea 11: the stock pod's rules on the history of every US company. */
 
-import { type StockRules, strongest } from "../src/core/stocks.ts";
+import { type StockRules, strongest } from "./stocks.ts";
 import type { Table } from "./alpaca.ts";
 
 export interface StockResult {

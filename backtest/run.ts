@@ -21,10 +21,10 @@ const FROM = 365 * 24;
 const RECENT = "2022";
 const { bands, limits } = config;
 
-const { result: desk, pods, shares, hourly, calendar } = await simulateDesk();
+const { result: desk, pods, hourly, calendar } = await simulateDesk();
 const btc = await loadHourly(["BTC"], "2018-01", END.slice(0, 7));
 const bitcoin = simulate(crypto.market(btc), crypto.hold(btc), { from: FROM, bands });
-const index = (await loadDaily([config.stocks.market], END)).get(config.stocks.market)!;
+const index = (await loadDaily(["SPY"], END)).get("SPY")!;
 /** The S&P 500 with dividends, flat on days without trading. */
 const stocks = (() => {
   let last = [...index].filter(([d]) => d < desk.days[0]!).at(-1)![1];
@@ -79,7 +79,7 @@ const parts = alone.map((r, k) => {
   const perYear = k ? 252 : 365;
   const own = since(r, desk.days[0]!);
   return {
-    name: k ? pods[k - 1]!.name : "Crypto trends", share: shares[k]!,
+    name: k ? pods[k - 1]!.name : "Crypto trends",
     ...describe(own, perYear), since2022: describe(since(own, RECENT), perYear).annual,
     correlations: lined.map((other) => correlation(lined[k]!, other)),
   };

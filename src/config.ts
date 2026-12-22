@@ -5,15 +5,13 @@
 
 import type { CryptoRules } from "./core/crypto.ts";
 import type { Bands } from "./core/book.ts";
-import type { DayMarket, DayRules } from "./core/daytrade.ts";
+import type { DayMarket } from "./core/daytrade.ts";
 import type { Limits } from "./core/risk.ts";
-import type { StockRules } from "./core/stocks.ts";
 
 export interface Config {
   run: number;
   crypto: CryptoRules & { share: number; pairs: string[] };
-  day: DayRules & { share: number; markets: DayMarket[] };
-  stocks: StockRules & { share: number; market: string; bands: Bands };
+  day: { noiseDays: number; markets: DayMarket[] };
   limits: Limits;
   bands: Bands;
 }
@@ -34,28 +32,13 @@ export const config: Config = {
   },
 
   day: {
-    /** Share of the account for each market. */
-    share: 0,
-    markets: [
-      { signal: "QQQ", up: "TQQQ", down: "SQQQ" },
-      { signal: "SOXX", up: "SOXL", down: "SOXS" },
-    ],
-    leverage: 3,
+    /** Sessions that tell what a normal move is. */
     noiseDays: 14,
-    volatility: 0.02,
-  },
-
-  stocks: {
-    /** Stays at zero until this pod has passed the tests in docs/study.md. */
-    share: 0,
-    /** The fund that stands for the whole market. */
-    market: "SPY",
-    universe: 1000,
-    hold: 20,
-    from: 252,
-    to: 21,
-    average: 200,
-    bands: { relative: 0.25, absolute: 0 },
+    markets: [
+      { signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.02 },
+      { signal: "BTC/USD", up: "BITX", down: "SBIT", leverage: 2, volatility: 0.01 },
+      { signal: "ETH/USD", up: "ETHU", down: "ETHD", leverage: 2, volatility: 0.01 },
+    ],
   },
 
   limits: {

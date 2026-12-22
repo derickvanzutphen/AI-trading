@@ -92,9 +92,9 @@ test("a day trade joins a breakout a minute late and earns the fund's move minus
   const quiet = (d: number, m: number) => 100 * (1 + (d % 2 ? 0.01 : -0.01) * (m / 389) ** 4);
   const rally = (m: number) => 100 * (1 + 0.04 * Math.min(1, Math.max(0, (m - 89) / 120)));
   const signal = minutes(17, (d, m) => (d === 16 ? rally(m) : quiet(d, m)));
-  const rules = { ...config.day, noiseDays: 14 };
-  const r = dayTrade(signal, madeUpFunds(signal, 3), rules, { cost: 0.001 });
-  const setup = prepare(signal.slice(1, 16).flatMap(halfHours), rules)!;
+  const market = { leverage: 3, volatility: 0.02 };
+  const r = dayTrade(signal, madeUpFunds(signal, 3), market, { cost: 0.001 });
+  const setup = prepare(signal.slice(1, 16).flatMap(halfHours), 14, market)!;
   const before = signal[15]!.close.at(-1)!;
   const fund = (m: number) => 1 + 3 * (rally(m) / before - 1);
   // Yesterday closed at 101, which the rally only passes by the noon check. The order fills at 12:01.

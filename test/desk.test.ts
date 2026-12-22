@@ -10,10 +10,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const MONDAY = Date.parse("2026-12-14T00:00:30Z");
 
-const both: Config = {
-  ...config, crypto: { ...config.crypto, share: 0.6 }, day: { ...config.day, share: 0.4 },
-};
-
 /** Prices that wobble around a trend, so volatility is never zero. */
 const drift = (perDay: number) => (symbol: string, at: number) => {
   const days = (at - MONDAY) / (24 * HOUR);
@@ -24,7 +20,7 @@ function setUp(price: (symbol: string, at: number) => number, settings: Config =
   const exchange = new Exchange(MONDAY, price);
   const store = new Store(memorySql());
   const open = (paused = false) => new Desk({
-    store, config: settings, paused, wait: async () => {},
+    store, config: settings, paused, wait: async (ms) => { exchange.now += ms; },
     alpaca: new Alpaca("key", "secret", exchange.fetch),
   });
   return { exchange, store, open };
@@ -32,8 +28,9 @@ function setUp(price: (symbol: string, at: number) => number, settings: Config =
 
 async function run(desk: Desk, exchange: Exchange, minutes: number) {
   for (let i = 0; i < minutes; i++) {
-    await desk.tick(exchange.now);
-    exchange.now += MINUTE;
+    const began = exchange.now;
+    await desk.tick(began);
+    exchange.now = began + MINUTE;
   }
 }
 
@@ -103,97 +100,79 @@ test("paused means no orders at all", async () => {
   assert.equal(store.get("heartbeat"), exchange.now - MINUTE);
 });
 
-test("day trades a rise and a fall at once and is flat before the close", async () => {
-  // Quiet days, then the Nasdaq rises and chip stocks fall from 11:00 New York time on Monday.
-  const start = Date.parse("2026-12-14T16:00:00Z");
-  const moves: Record<string, number> = { QQQ: 0.03, TQQQ: 0.09, SQQQ: -0.09, SOXX: -0.03, SOXL: -0.09, SOXS: 0.09 };
-  const price = (symbol: string, at: number) => {
-    if (!(symbol in moves)) return 100 * Math.exp(-0.005 * (at - MONDAY) / (24 * HOUR));
+/** Quiet days, then moves of this size spread over four hours from 11:00 New York time on Monday. */
+const session = (moves: Record<string, number>, from = Date.parse("2026-12-14T16:00:00Z")) =>
+  (symbol: string, at: number) => {
     const quiet = 100 * (1 + 0.003 * Math.sin(at / (7 * HOUR)));
-    return quiet * (1 + moves[symbol]! * Math.max(0, Math.min(1, (at - start) / (4 * HOUR))));
+    const drop = symbol.endsWith("USD") ? Math.exp(-0.004 * (at - MONDAY) / (24 * HOUR)) : 1;
+    return quiet * drop * (1 + (moves[symbol] ?? 0) * Math.max(0, Math.min(1, (at - from) / (4 * HOUR))));
   };
-  const { exchange, open } = setUp(price, both);
+const NASDAQ_UP = { QQQ: 0.03, TQQQ: 0.09, SQQQ: -0.09 };
+const BITCOIN_DOWN = { BTCUSD: -0.05, BITX: -0.1, SBIT: 0.1 };
+
+test("day trades a rise and a fall at once and is flat before the close", async () => {
+  const { exchange, open } = setUp(session({ ...NASDAQ_UP, ...BITCOIN_DOWN }));
   const desk = open();
   const held = new Set<string>();
   for (let i = 0; i < 24 * 60; i++) {
-    await desk.tick(exchange.now);
-    if (exchange.now >= Date.parse("2026-12-14T20:56:00Z")) assert.equal(exchange.units.size, 0);
+    await run(desk, exchange, 1);
+    if (exchange.now > Date.parse("2026-12-14T20:56:00Z")) assert.equal(exchange.units.size, 0);
     for (const s of exchange.units.keys()) held.add(s);
-    exchange.now += MINUTE;
   }
-  assert.deepEqual(held, new Set(["TQQQ", "SOXS"]));
+  assert.deepEqual(held, new Set(["TQQQ", "SBIT"]));
+  assert.equal(exchange.orders.length, 4, "each trade is opened once, never resized, and closed once");
   assert.ok(exchange.equity > 100_000);
 });
 
-const stocksOnly: Config = {
-  ...config, crypto: { ...config.crypto, share: 0 },
-  stocks: { ...config.stocks, share: 0.8, universe: 60, hold: 20 },
-};
-
-/** Sixty companies. The higher the number, the faster it rises. `fall` is when SPY collapses. */
-function stockMarket(settings: Config = stocksOnly, fall = Infinity) {
-  const made = setUp((symbol, at) => {
-    const days = (at - MONDAY) / (24 * HOUR);
-    if (symbol === "SPY") return 100 * Math.exp(0.0005 * days) * (at >= fall ? 0.7 : 1);
-    if (!/^S[A-Z]{2}$/.test(symbol)) return drift(0.01)(symbol, at);
-    const n = (symbol.charCodeAt(1) - 65) * 26 + symbol.charCodeAt(2) - 65;
-    // The leaders change places at the start of the year.
-    const late = at > Date.parse("2026-12-31T00:00:00Z") ? 60 - n : n;
-    return 50 * Math.exp(0.0001 * late * days);
-  }, settings);
-  made.exchange.listed = Array.from({ length: 60 }, (_, n) =>
-    `S${String.fromCharCode(65 + Math.floor(n / 26))}${String.fromCharCode(65 + (n % 26))}`);
-  return made;
-}
-
-test("owns the strongest companies in equal parts, bought once and by name", async () => {
-  const { exchange, store, open } = stockMarket();
+test("looks again for a bar that is late, and trades the other market meanwhile", async () => {
+  const { exchange, store, open } = setUp(session({ ...NASDAQ_UP, ...BITCOIN_DOWN }));
+  exchange.late.set("QQQ", 8000);
+  exchange.late.set("BTCUSD", 20 * MINUTE);
+  const bought = new Map<string, number>();
   const desk = open();
-  await run(desk, exchange, 14 * 60 + 40);
-  assert.equal(exchange.units.size, 0, "nothing before the open has settled, 14:45 in London");
-  await run(desk, exchange, 120);
-  assert.deepEqual([...exchange.units.keys()].sort(), exchange.listed.slice(-20).sort());
-  assert.equal(exchange.orders.length, 20);
-  assert.ok(exchange.orders.every((o) => Math.abs(o.value - 4000) < 1));
-  await run(desk, exchange, 4 * 24 * 60);
-  assert.equal(exchange.orders.length, 20, "no more trades until the next month");
-  assert.equal(desk.state(exchange.now).stocks.picks!.length, 20);
-  assert.equal(desk.state(exchange.now).names["SCH"], "SCH");
-  assert.equal(store.events(9).filter((e) => e.text.startsWith("Ranked 60")).length, 1);
+  for (let i = 0; i < 21 * 60; i++) {
+    const before = exchange.now;
+    await run(desk, exchange, 1);
+    for (const s of exchange.units.keys()) if (!bought.has(s)) bought.set(s, (before / MINUTE) % 30);
+  }
+  assert.ok(bought.get("TQQQ")! < 1, "within the minute");
+  assert.ok(bought.get("SBIT")! >= 20 && bought.get("SBIT")! < 22, "as soon as the bar is out");
+  assert.ok(store.events(50).some((e) => /bar for BTC\/USD isn't out yet/.test(e.text)));
 });
 
-test("sells every stock when the market falls under its average, and waits for next month", async () => {
-  const { exchange, open } = stockMarket(stocksOnly, MONDAY + 2.9 * 24 * HOUR);
-  const desk = open();
-  await run(desk, exchange, 2 * 24 * 60);
-  assert.equal(exchange.units.size, 20);
-  await run(desk, exchange, 3 * 24 * 60);
-  assert.equal(exchange.units.size, 0);
-  assert.equal(exchange.orders.length, 40);
-});
-
-test("a stock that is refused is reported once and doesn't hold up the others", async () => {
-  const { exchange, store, open } = stockMarket();
-  exchange.refuse = exchange.listed.at(-1)!;
-  await run(open(), exchange, 18 * 60);
-  assert.equal(exchange.units.size, 19);
-  assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 1);
-});
-
-test("coins and stocks together never use more than the account or Cloudflare's 50 requests", async () => {
-  const { exchange, open } = stockMarket({ ...stocksOnly, crypto: { ...config.crypto, share: 0.7 } });
+test("coins get the money first, a day trade gets what is idle, and nothing is ever borrowed", async () => {
+  const rising = drift(0.01);
+  const { exchange, store, open } = setUp((s, at) => s.endsWith("USD") ? rising(s, at) : session(NASDAQ_UP)(s, at),
+    { ...config, crypto: { ...config.crypto, share: 0.6 } });
   const desk = open();
   let most = 0;
-  for (let i = 0; i < 3 * 24 * 60; i++) {
-    exchange.requests = 0;
-    await desk.tick(exchange.now);
-    most = Math.max(most, exchange.requests);
-    exchange.now += MINUTE;
+  for (let i = 0; i < 24 * 60; i++) {
+    await run(desk, exchange, 1);
     assert.ok(exchange.cash >= 0);
+    most = Math.max(most, (exchange.units.get("TQQQ") ?? 0) > 0 ? 1 - exchange.cash / exchange.equity : 0);
   }
-  assert.ok(most <= 48, `${most} requests in one minute`);
-  assert.equal([...exchange.units.keys()].filter((s) => s.startsWith("S") && s !== "SOLUSD").length, 20);
-  assert.ok(exchange.units.has("BTCUSD"));
+  const coins = exchange.orders.filter((o) => o.symbol.endsWith("USD"));
+  assert.ok(coins.every((o) => o.side === "buy"), "no coin was sold to pay for a day trade");
+  assert.ok(most > 0.9, "the day trade used the idle money");
+  assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 0);
+});
+
+test("a coin waits for money from a fund sale to settle, and is bought the next trading day", async () => {
+  // Coins fall until Monday evening and then take off, after a day trade has used most of the cash.
+  const evening = Date.parse("2026-12-14T22:00:00Z");
+  const price = (symbol: string, at: number) => session(NASDAQ_UP)(symbol, at) *
+    (symbol.endsWith("USD") ? 1 + 0.6 * Math.max(0, Math.min(1, (at - evening) / HOUR)) : 1);
+  const { exchange, store, open } = setUp(price);
+  const desk = open();
+  const coins = () => [...exchange.units].filter(([s]) => s.endsWith("USD"))
+    .reduce((sum, [s, u]) => sum + u * price(s, exchange.now), 0) / exchange.equity;
+  await run(desk, exchange, 26 * 60);
+  const [day] = exchange.orders.filter((o) => o.symbol === "TQQQ");
+  const evening1 = coins();
+  assert.ok(evening1 <= 1 - day!.value / 100_000 + 0.02, "only settled money was used");
+  await run(desk, exchange, 14 * 60);
+  assert.ok(coins() > evening1 + 0.05, "the rest followed on Tuesday");
+  assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 0);
 });
 
 test("reports every holding, what each trade cost and what each sale made", async () => {
@@ -229,9 +208,9 @@ test("a database from the first version gains the new columns and keeps its trad
 });
 
 test("the public page never shows a market price", async () => {
-  const { exchange, open } = setUp(drift(0.01), both);
+  const { exchange, open } = setUp(drift(0.01));
   const desk = open();
-  await run(desk, exchange, 70);
+  await run(desk, exchange, 15 * 60);
   const { limits: _, ...shown } = desk.state(exchange.now);
   assert.doesNotMatch(JSON.stringify(shown), /"(price|stop|high|low|close|previousClose)"/);
   assert.equal(desk.state(exchange.now).trades.length, exchange.orders.length);

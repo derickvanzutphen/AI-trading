@@ -2,7 +2,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { Bar } from "../src/core/intraday.ts";
-import type { Asset } from "../src/core/stocks.ts";
+import type { Asset } from "./stocks.ts";
 
 /** The free plan allows 200 requests a minute, and the live desk needs some of them. */
 const PER_MINUTE = Number(process.env["PER_MINUTE"] ?? 170);

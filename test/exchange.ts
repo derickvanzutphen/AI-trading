@@ -14,8 +14,10 @@ export class Exchange {
   readonly orders: { id: string; symbol: string; side: string; value: number }[] = [];
   /** Set to make every order fail, or every order in one symbol. */
   refuse: boolean | string = false;
-  /** Companies on the pretend stock market. */
-  listed: string[] = [];
+  /** How long after its end a half-hour bar comes out, by symbol, in milliseconds. */
+  readonly late = new Map<string, number>();
+  /** Money from fund sales, which can't buy coins before the next trading day. */
+  #pending: { until: string; value: number }[] = [];
   /** Age of every quote, in milliseconds. */
   delay = 0;
   /** Every fill is this much worse than the price on screen. */
@@ -37,8 +39,11 @@ export class Exchange {
     return value;
   }
 
-  /** Requests since the counter was last set to zero. */
-  requests = 0;
+  get settled(): number {
+    const { day } = newYork(this.now);
+    this.#pending = this.#pending.filter((p) => p.until > day);
+    return this.cash - this.#pending.reduce((sum, p) => sum + p.value, 0);
+  }
 
   get open(): boolean {
     const { time } = newYork(this.now);
@@ -47,7 +52,6 @@ export class Exchange {
   }
 
   readonly fetch: typeof fetch = async (input, init) => {
-    this.requests++;
     const url = new URL(String(input));
     const { status, body } = this.#answer(url, init?.method ?? "GET", init?.body as string);
     return new Response(JSON.stringify(body), { status });
@@ -58,7 +62,7 @@ export class Exchange {
     const path = url.pathname;
     const ask = (name: string) => url.searchParams.get(name)!;
     if (path === "/v2/account") {
-      return ok({ equity: `${this.equity}`, non_marginable_buying_power: `${this.cash}` });
+      return ok({ equity: `${this.equity}`, cash: `${this.cash}`, non_marginable_buying_power: `${this.settled}` });
     }
     if (path === "/v2/clock") {
       const closes = newYorkTime(newYork(this.now).day, "16:00");
@@ -85,11 +89,6 @@ export class Exchange {
       if (!units) return { status: 404, body: {} };
       return this.#fill(symbol, "sell", units * this.#price(symbol, this.now));
     }
-    if (path === "/v2/assets") {
-      return ok(this.listed.map((symbol) => ({
-        symbol, name: `${symbol} Inc. Common Stock`, exchange: "NASDAQ", tradable: true, fractionable: true,
-      })));
-    }
     if (path === "/v2/orders" && method === "GET") {
       return ok(this.orders.map((o) => this.#order(o.id, o.symbol, o.side)));
     }
@@ -110,7 +109,9 @@ export class Exchange {
         [s, { p: this.#price(s, this.now), t: new Date(this.now).toISOString() }])) });
     }
     if (path.endsWith("/bars")) {
-      const end = Math.min(this.now, url.searchParams.has("end") ? Date.parse(ask("end")) + DAY - 1 : this.now);
+      // A date stands for the whole day.
+      const until = url.searchParams.get("end");
+      const end = Math.min(this.now, until ? Date.parse(until) + (until.length === 10 ? DAY - 1 : 0) : this.now);
       return ok({
         next_page_token: null,
         bars: Object.fromEntries(ask("symbols").split(",").map((s) =>
@@ -121,10 +122,10 @@ export class Exchange {
   }
 
   #bars(symbol: string, start: number, end: number, timeframe: string) {
-    // A month has another length each time, so the pretend market counts it as 30 days.
-    const length = { "1Month": 30 * DAY, "1Day": DAY }[timeframe] ?? HOUR / 2;
+    const length = timeframe === "1Day" ? DAY : HOUR / 2;
+    const late = timeframe === "1Day" ? -DAY : this.late.get(symbol) ?? -DAY;
     const out = [];
-    for (let t = Math.ceil(start / length) * length; t < end; t += length) {
+    for (let t = Math.ceil(start / length) * length; t < end && t + length + late <= this.now; t += length) {
       const c = this.#price(symbol, Math.min(t + length, this.now));
       out.push({ t: new Date(t).toISOString(), o: this.#price(symbol, t), c, vw: c, v: 1000 });
     }
@@ -133,7 +134,16 @@ export class Exchange {
 
   #fill(symbol: string, side: string, value: number) {
     if (this.refuse === true || this.refuse === symbol) return { status: 403, body: { message: "insufficient balance" } };
-    if (side === "buy" && value > this.cash) return { status: 403, body: { message: "no cash" } };
+    const coin = /USD$/.test(symbol);
+    if (side === "buy" && value > (coin ? this.settled : this.cash)) {
+      return { status: 403, body: { message: "insufficient buying power" } };
+    }
+    if (side === "sell" && !coin) {
+      // The next weekday. The pretend market has no holidays.
+      const next = new Date(`${newYork(this.now).day}T12:00Z`);
+      do next.setUTCDate(next.getUTCDate() + 1); while (next.getUTCDay() % 6 === 0);
+      this.#pending.push({ until: next.toISOString().slice(0, 10), value });
+    }
     const price = this.#price(symbol, this.now) * (1 + (side === "buy" ? this.slippage : -this.slippage));
     const had = this.units.get(symbol) ?? 0;
     const units = had + (side === "buy" ? value : -value) / price;

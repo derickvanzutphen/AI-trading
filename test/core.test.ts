@@ -70,11 +70,12 @@ test("the Nasdaq setup uses only finished days and sizes by volatility", () => {
       });
     }
   }
-  const setup = prepare(bars, config.day)!;
+  const market = { leverage: 3, volatility: 0.02 };
+  const setup = prepare(bars, 14, market)!;
   near(setup.moves["10:00"]!, 0.002);
   near(setup.moves["10:30"]!, 0.004);
   near(setup.weight, 0.02 / 0.01036 / 3, 0.01);
-  assert.equal(prepare(bars.slice(0, 20), config.day), null, "too few days");
+  assert.equal(prepare(bars.slice(0, 20), 14, market), null, "too few days");
   assert.equal(choose(0, [], 105, setup), 0, "no bars yet, no trade");
 });
 
@@ -112,14 +113,15 @@ test("the risk manager benches, brakes and stops", () => {
   assert.equal(assess(ruling.state, "d9", 100, limits).size, 0, "a hard stop is for good");
 });
 
-test("day trades get only the money that the others leave", () => {
+test("room in the account goes by turn, and a later turn never forces an earlier one out", () => {
   const limits = { single: 0.7, gross: 1, dailyLoss: 0.08, stop: 0.5, brake: null };
-  const fund = (s: string) => s === "TQQQ";
-  const got = constrain(new Map([["BTC", 0.5], ["NVDA", 0.2], ["TQQQ", 0.6]]), 1, limits, fund);
-  assert.deepEqual([...got].map(([s, w]) => [s, Number(w.toFixed(6))]), [["BTC", 0.5], ["NVDA", 0.2], ["TQQQ", 0.3]]);
-  const full = constrain(new Map([["BTC", 0.7], ["ETH", 0.7], ["TQQQ", 0.6]]), 1, limits, fund);
+  const turn = (s: string) => ({ SBIT: 0, BTC: 1, ETH: 1 })[s] ?? 2;
+  const got = constrain(new Map([["BTC", 0.5], ["SBIT", 0.2], ["TQQQ", 0.6]]), 1, limits, turn);
+  assert.deepEqual(new Map([...got].map(([s, w]) => [s, Number(w.toFixed(6))])), new Map([["SBIT", 0.2], ["BTC", 0.5], ["TQQQ", 0.3]]));
+  const full = constrain(new Map([["BTC", 0.7], ["ETH", 0.7], ["TQQQ", 0.6]]), 1, limits, turn);
   assert.equal(full.get("TQQQ"), 0);
-  assert.ok(Math.abs(full.get("BTC")! - 0.5) < 1e-12);
+  near(full.get("BTC")!, 0.5);
+  assert.deepEqual([...constrain(got, 0, limits, turn).values()], [0, 0, 0], "the risk manager still closes everything");
 });
 
 test("limits can only make positions smaller", () => {

@@ -1,7 +1,7 @@
 /** The day-trading rules on real minutes, for any market and its pair of leveraged funds. */
 
 import type { Bar, Side } from "../src/core/intraday.ts";
-import { choose, type DayRules, prepare } from "../src/core/daytrade.ts";
+import { choose, type DayMarket, prepare } from "../src/core/daytrade.ts";
 import { halfHours, type Session } from "./alpaca.ts";
 
 /** Half the usual spread, slippage and regulatory fees. Alpaca charges no commission on funds. */
@@ -44,7 +44,10 @@ export const madeUpFunds = (signal: Session[], leverage: number): Fund => (d, mi
   return 1 + side * leverage * (signal[d]!.close[minute]! / before - 1);
 };
 
-export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options: {
+/** `noiseDays` as published. */
+const NOISE_DAYS = 14;
+
+export function dayTrade(signal: Session[], fund: Fund, market: Pick<DayMarket, "leverage" | "volatility">, options: {
   /** Cost of one trade as a share of it, the same for every day or by day and side. */
   cost?: number | ((day: string, side: Side) => number);
   /** Width of the noise area. 1 is as published. */
@@ -57,8 +60,8 @@ export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options
   const { cost = COST, width = 1, delay = 1, bars = signal.map(halfHours) } = options;
   const price = typeof cost === "number" ? () => cost : cost;
   const out: DayResult = { days: [], returns: [], exposure: [], up: [], down: [], trades: 0 };
-  for (let d = rules.noiseDays + 1; d < signal.length; d++) {
-    const setup = prepare(bars.slice(d - rules.noiseDays - 1, d).flat(), rules);
+  for (let d = NOISE_DAYS + 1; d < signal.length; d++) {
+    const setup = prepare(bars.slice(d - NOISE_DAYS - 1, d).flat(), NOISE_DAYS, market);
     if (!setup) continue;
     for (const mark of Object.keys(setup.moves)) setup.moves[mark]! *= width;
     const today = bars[d]!;

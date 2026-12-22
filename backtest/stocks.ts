@@ -5,7 +5,7 @@
  * month is left out, because very recent winners tend to fall back first.
  */
 
-import { mean } from "./stats.ts";
+import { mean } from "../src/core/stats.ts";
 
 export interface StockRules {
   /** How many of the most traded companies to choose from, and how many to own. */

@@ -6,7 +6,6 @@ import { correlation } from "../src/core/analysis.ts";
 import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
 import type { Bar, Side } from "../src/core/intraday.ts";
 import { byPeriod, mean, median, sharpe, std, summarise } from "../src/core/stats.ts";
-import { calm, isCompany, type StockRules } from "../src/core/stocks.ts";
 import { type Leg, signal as share } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
 import {
@@ -18,7 +17,8 @@ import { type DayResult, dayTrade, firstOf, madeUpFunds, realFunds } from "./day
 import { type Market, simulate, type Strategy } from "./engine.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
 import { stockMomentum } from "./momentum.ts";
-import { halfSpreads } from "./spreads.ts";
+import { costOf, halfSpreads } from "./spreads.ts";
+import { calm, isCompany, type StockRules } from "./stocks.ts";
 
 const END = "2026-11-30";
 const SPLIT = "2023";
@@ -70,14 +70,13 @@ function describe(name: string, s: Series, note = "") {
 const byYear = (s: Series) => console.log("  by year", [...byPeriod(s.days, s.returns, 4)]
   .map(([y, r]) => `${y} ${percent(r).trim()}`).join("  "));
 
-/** Half the spread by fund and year, plus slippage. A year before the fund existed gets the average of its own. */
+/** The cost of a trade in a fund by day, from real quotes. */
 async function realCosts(funds: readonly string[], from?: string) {
   const half = await halfSpreads(funds, END, from);
   for (const [fund, years] of half) {
     console.log(`  half the spread of ${fund}:`, [...years].map(([y, h]) => `${y} ${(100 * h).toFixed(3)}%`).join("  "));
   }
-  return (fund: string, day: string) =>
-    (half.get(fund)!.get(day.slice(0, 4)) ?? mean([...half.get(fund)!.values()])) + 0.0001;
+  return costOf(half);
 }
 
 /** The extra hurdle of real costs. The result replaces the one with assumed costs. */
@@ -166,7 +165,7 @@ for (const [id, name, ...symbols] of [
 ] as const) {
   if (!only.has(id)) continue;
   const [signal, up, down] = (await loadMinutes(symbols, END)).map((m) => sessions(m, calendar));
-  const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), config.day, options);
+  const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), { leverage: 3, volatility: 0.02 }, options);
   await judge(`${id} ${name}`, run(), run({ cost: 0.0006 }), [run({ width: 0.75 }), run({ width: 1.25 })]);
   const real = await realCosts(symbols.slice(1));
   const cost = (day: string, side: Side) => real(symbols[side === 1 ? 1 : 2], day);
@@ -187,7 +186,7 @@ if (only.has(1) && only.has(2)) {
   };
   for (const [symbol, market] of Object.entries(markets)) {
     const signal = sessions((await loadMinutes([symbol], END))[0]!, calendar);
-    const run = (cost?: number) => dayTrade(signal, madeUpFunds(signal, 3), config.day, cost === undefined ? {} : { cost });
+    const run = (cost?: number) => dayTrade(signal, madeUpFunds(signal, 3), { leverage: 3, volatility: 0.02 }, cost === undefined ? {} : { cost });
     const [free, paid] = [run(0), run()];
     describe(`  control: ${market}`, paid, `Sharpe before costs ${sharpe(free.returns, 252).toFixed(2)}`);
     controls.push({ market, free: annual(free), paid: annual(paid) });
@@ -197,7 +196,7 @@ if (only.has(1) && only.has(2)) {
 }
 
 if (only.has(3)) {
-  const rules = { ...config.day, leverage: 2 };
+  const rules = { leverage: 2, volatility: 0.02 };
   type Options = NonNullable<Parameters<typeof dayTrade>[3]>;
   const average = (a: DayResult, b: DayResult) => {
     const other = new Map(b.days.map((d, i) => [d, i]));

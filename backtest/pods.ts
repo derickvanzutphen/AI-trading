@@ -71,7 +71,7 @@ export function together(
     // The limit on one position is for single coins and funds. A pod of stocks holds many things.
   ], {
     from: FROM, bands: config.bands, limits: { ...config.limits, single: 1 },
-    last: (symbol) => pods.some((p) => p.intraday && p.name === symbol),
+    turn: (symbol) => Number(pods.some((p) => p.intraday && p.name === symbol)),
   });
 }
 
