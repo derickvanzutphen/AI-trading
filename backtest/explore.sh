@@ -7,5 +7,6 @@ wait $a; ea=$?; cat a.log
 wait $b; eb=$?; cat b.log
 node backtest/ideas.ts 11; ec=$?
 node backtest/combine.ts; ed=$?
+node backtest/probe.ts
 du -sh data/*
 exit $((ea + eb + ec + ed))
