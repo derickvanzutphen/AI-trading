@@ -1,7 +1,7 @@
 /** The day-trading rules on real minutes, for any market and its pair of leveraged funds. */
 
 import type { Side } from "../src/core/intraday.ts";
-import { choose, type NasdaqRules, prepare } from "../src/core/nasdaq.ts";
+import { choose, type DayRules, prepare } from "../src/core/daytrade.ts";
 import { halfHours, type Session } from "./alpaca.ts";
 
 /** Half the usual spread, slippage and regulatory fees. Alpaca charges no commission on funds. */
@@ -33,8 +33,9 @@ export const madeUpFunds = (signal: Session[], leverage: number): Fund => (d, mi
   return 1 + side * leverage * (signal[d]!.close[minute]! / before - 1);
 };
 
-export function dayTrade(signal: Session[], fund: Fund, rules: NasdaqRules, options: {
-  cost?: number;
+export function dayTrade(signal: Session[], fund: Fund, rules: DayRules, options: {
+  /** Cost of one trade as a share of it, the same for every day or by day and side. */
+  cost?: number | ((day: string, side: Side) => number);
   /** Width of the noise area. 1 is as published. */
   width?: number;
   /** Minutes between a signal and its fill. */
@@ -42,6 +43,7 @@ export function dayTrade(signal: Session[], fund: Fund, rules: NasdaqRules, opti
 } = {}): DayResult {
   const { cost = COST, width = 1, delay = 1 } = options;
   const bars = signal.map(halfHours);
+  const price = typeof cost === "number" ? () => cost : cost;
   const out: DayResult = { days: [], returns: [], up: [], down: [], trades: 0 };
   for (let d = rules.noiseDays + 1; d < signal.length; d++) {
     const setup = prepare(bars.slice(d - rules.noiseDays - 1, d).flat(), rules)!;
@@ -52,7 +54,8 @@ export function dayTrade(signal: Session[], fund: Fund, rules: NasdaqRules, opti
     let side: Side = 0;
     let entry = 0;
     const leave = (minute: number) => {
-      if (side) gains[side] += setup.weight * (fund(d, minute, side) / entry * (1 - cost) - 1 - cost);
+      const fee = price(signal[d]!.day, side);
+      if (side) gains[side] += setup.weight * (fund(d, minute, side) / entry * (1 - fee) - 1 - fee);
     };
     for (let i = 1; i < today.length; i++) {
       const minute = i * 30 - 1 + delay;

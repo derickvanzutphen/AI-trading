@@ -1,16 +1,16 @@
 /**
  * The live trading desk. `tick` runs once a minute, all day, every day.
  *
- * Every minute it reads the account and checks the risk limits. On each new hour it updates the
- * crypto pod, and on each half hour of the US session the Nasdaq pod. Orders go out only when a
- * decision is due or the risk manager steps in.
+ * Every minute it reads the account and checks the risk limits. The crypto pod decides on each new
+ * hour, the day-trading pod on each half hour of the US session, and the stock pod once a month.
+ * Orders go out only when a decision is due or the risk manager steps in.
  */
 
 import type { Config } from "../config.ts";
 import { type Bands, type OrderPlan, planOrders } from "../core/book.ts";
 import { type Outlook, outlook, step, warmUp, weigh } from "../core/crypto.ts";
+import { choose, holdings, prepare, type Setup } from "../core/daytrade.ts";
 import type { Side } from "../core/intraday.ts";
-import { choose, holdings, prepare, type Setup } from "../core/nasdaq.ts";
 import { assess, constrain, opening, type RiskState, type Ruling } from "../core/risk.ts";
 import { calm, strongest } from "../core/stocks.ts";
 import type { Leg } from "../core/trend.ts";
@@ -54,7 +54,7 @@ interface StockState {
   until: number;
 }
 
-type Pod = "crypto" | "nasdaq" | "stocks";
+type Pod = "crypto" | "day" | "stocks";
 
 /** One line of the holdings on the website. */
 interface Holding {
@@ -66,11 +66,11 @@ interface Holding {
   since: number;
 }
 
-interface NasdaqState {
+interface DayState {
   day: string;
-  setup: Setup | null;
+  /** The last half hour that was decided on, or "close". */
   mark: string;
-  side: Side;
+  markets: Record<string, { setup: Setup; side: Side }>;
 }
 
 export interface Tools {
@@ -121,7 +121,7 @@ export class Desk {
     const held = new Map(positions.map((p) => [p.symbol, p.value]));
     const due: Record<Pod, boolean> = {
       crypto: await this.#guard(now, "crypto", () => this.#crypto(now)),
-      nasdaq: await this.#guard(now, "nasdaq", () => this.#nasdaq(now, clock)),
+      day: await this.#guard(now, "day", () => this.#day(now, clock)),
       stocks: await this.#guard(now, "stocks", () => this.#stocks(now, clock, held)),
     };
     if (this.#paused) return;
@@ -133,7 +133,7 @@ export class Desk {
         new Map([...m].filter(([symbol]) => pods.includes(this.#pod(symbol)))));
       return planOrders(account.equity, own!, wanted!, within, limits.single);
     };
-    const orders = [...plan(["crypto", "nasdaq"], bands), ...plan(["stocks"], stocks.bands)]
+    const orders = [...plan(["crypto", "day"], bands), ...plan(["stocks"], stocks.bands)]
       .filter((o) => clock.open || this.#pod(o.symbol) === "crypto")
       // Getting out never waits for the next decision. That covers a limit that was just hit and
       // a sale that failed a minute ago.
@@ -212,37 +212,47 @@ export class Desk {
     return { day: today, hour: -1, coins };
   }
 
-  // Nasdaq
+  // Day trading
 
-  async #nasdaq(now: number, clock: Clock): Promise<boolean> {
-    const rules = this.#config.nasdaq;
+  async #day(now: number, clock: Clock): Promise<boolean> {
+    const rules = this.#config.day;
     if (!rules.share || !clock.open) return false;
+    const signals = rules.markets.map((m) => m.signal);
     const { day, time } = newYork(now);
-    let state = this.#store.get<NasdaqState>("nasdaq");
+    let state = this.#store.get<DayState>("day");
     if (state?.day !== day) {
-      const history = await this.#alpaca.halfHours(
-        rules.signal, utcDay(now - 45 * DAY), day, "sip");
-      const past = history.filter((b) => b.day < day);
-      state = { day, setup: prepare(past, rules), mark: "", side: 0 };
-      this.#store.set("nasdaq", state);
+      const history = await this.#alpaca.halfHours(signals, utcDay(now - 45 * DAY), day, "sip");
+      const markets: DayState["markets"] = {};
+      for (const signal of signals) {
+        const setup = prepare(history.get(signal)!.filter((b) => b.day < day), rules);
+        if (!setup) throw new Error(`not enough price history to day trade ${signal}`);
+        markets[signal] = { setup, side: 0 };
+      }
+      state = { day, mark: "", markets };
+      this.#store.set("day", state);
     }
-    if (!state.setup) throw new Error("not enough price history to trade the Nasdaq today");
 
     if (now >= clock.closes - 5 * MINUTE) {
       if (state.mark === "close") return false;
-      this.#store.set("nasdaq", { ...state, mark: "close", side: 0 });
+      for (const market of Object.values(state.markets)) market.side = 0;
+      this.#store.set("day", { ...state, mark: "close" });
       return true;
     }
     const mark = `${time.slice(0, 2)}:${time.slice(3) < "30" ? "00" : "30"}`;
     if (mark <= "09:30" || mark === state.mark) return false;
-    const bars = await this.#alpaca.halfHours(rules.signal, day, null, "iex");
-    const today = bars.filter((b) => b.day === day && b.mark <= mark);
-    if (today.at(-1)?.mark !== mark) throw new Error(`the ${mark} bar isn't out yet`);
-    const trade = (await this.#alpaca.lastTrades([rules.signal])).get(rules.signal);
-    if (!trade || now - trade.at > STALE) throw new Error(`no fresh price for ${rules.signal}`);
-    const side = choose(state.side, today, trade.price, state.setup);
-    this.#store.set("nasdaq", { ...state, mark, side });
-    return side !== state.side;
+    const [bars, trades] = await Promise.all([
+      this.#alpaca.halfHours(signals, day, null, "iex"), this.#alpaca.lastTrades(signals),
+    ]);
+    for (const signal of signals) {
+      const today = bars.get(signal)!.filter((b) => b.day === day && b.mark <= mark);
+      if (today.at(-1)?.mark !== mark) throw new Error(`the ${mark} bar for ${signal} isn't out yet`);
+      const trade = trades.get(signal);
+      if (!trade || now - trade.at > STALE) throw new Error(`no fresh price for ${signal}`);
+      const market = state.markets[signal]!;
+      market.side = choose(market.side, today, trade.price, market.setup);
+    }
+    this.#store.set("day", { ...state, mark });
+    return true;
   }
 
   // Stocks
@@ -279,24 +289,24 @@ export class Desk {
   // Orders
 
   #pod(symbol: string): Pod {
-    const { crypto, nasdaq } = this.#config;
+    const { crypto, day } = this.#config;
     if (crypto.pairs.some((p) => plain(p) === symbol)) return "crypto";
-    return symbol === nasdaq.up || symbol === nasdaq.down ? "nasdaq" : "stocks";
+    return day.markets.some((m) => m.up === symbol || m.down === symbol) ? "day" : "stocks";
   }
 
   /** Target weights of every pod, keyed by symbol without a slash. */
   #targets(now: number, held: ReadonlyMap<string, number>, equity: number): Map<string, number> {
-    const { crypto, nasdaq, stocks } = this.#config;
+    const { crypto, day, stocks } = this.#config;
     const targets = new Map<string, number>();
     const coins = this.#store.get<CryptoState>("crypto")?.coins ?? {};
     for (const pair of crypto.pairs) {
       if (coins[pair]) targets.set(plain(pair), coins[pair].weight * crypto.share);
     }
-    const day = this.#store.get<NasdaqState>("nasdaq");
-    if (nasdaq.share && day?.setup) {
-      for (const [symbol, weight] of holdings(day.side, day.setup, nasdaq)) {
-        targets.set(symbol, weight * nasdaq.share);
-      }
+    const session = this.#store.get<DayState>("day");
+    for (const market of day.markets) {
+      const { setup, side } = session?.markets[market.signal] ?? { setup: null, side: 0 };
+      if (!setup) continue;
+      for (const [symbol, weight] of holdings(side, setup, market)) targets.set(symbol, weight * day.share);
     }
     // Between two choices a stock keeps the weight it has grown or shrunk to.
     const chosen = this.#store.get<StockState>("stocks");
@@ -417,7 +427,7 @@ export class Desk {
   state(now: number) {
     const store = this.#store;
     const crypto = store.get<CryptoState>("crypto");
-    const nasdaq = store.get<NasdaqState>("nasdaq");
+    const session = store.get<DayState>("day");
     const stocks = store.get<StockState>("stocks");
     const { state: risk, ...ruling } = store.get<Ruling>("ruling") ?? { state: null };
     const minutes = store.equitySince(now - DAY);
@@ -435,9 +445,10 @@ export class Desk {
           target: c.weight * this.#config.crypto.share,
         })),
       },
-      nasdaq: {
-        share: this.#config.nasdaq.share,
-        ...(nasdaq && { day: nasdaq.day, mark: nasdaq.mark, side: nasdaq.side }),
+      day: {
+        share: this.#config.day.share,
+        ...(session && { day: session.day, mark: session.mark }),
+        markets: this.#config.day.markets.map((m) => ({ ...m, side: session?.markets[m.signal]?.side ?? 0 })),
       },
       stocks: {
         share: this.#config.stocks.share, universe: this.#config.stocks.universe,

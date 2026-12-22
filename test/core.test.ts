@@ -5,7 +5,7 @@ import * as analysis from "../src/core/analysis.ts";
 import { planOrders } from "../src/core/book.ts";
 import { outlook, warmUp, weigh } from "../src/core/crypto.ts";
 import { type Bar, decide } from "../src/core/intraday.ts";
-import { choose, prepare } from "../src/core/nasdaq.ts";
+import { choose, prepare } from "../src/core/daytrade.ts";
 import { random } from "../src/core/random.ts";
 import { assess, constrain, opening } from "../src/core/risk.ts";
 import { maxDrawdown, sharpe, summarise } from "../src/core/stats.ts";
@@ -70,11 +70,11 @@ test("the Nasdaq setup uses only finished days and sizes by volatility", () => {
       });
     }
   }
-  const setup = prepare(bars, config.nasdaq)!;
+  const setup = prepare(bars, config.day)!;
   near(setup.moves["10:00"]!, 0.002);
   near(setup.moves["10:30"]!, 0.004);
   near(setup.weight, 0.02 / 0.01036 / 3, 0.01);
-  assert.equal(prepare(bars.slice(0, 20), config.nasdaq), null, "too few days");
+  assert.equal(prepare(bars.slice(0, 20), config.day), null, "too few days");
   assert.equal(choose(0, [], 105, setup), 0, "no bars yet, no trade");
 });
 

@@ -1,5 +1,5 @@
 /**
- * Nasdaq day trading on intraday momentum.
+ * Day trading on intraday momentum.
  *
  * For every half hour of the day there is a "noise area": how far the market usually drifts from
  * its open by that time. A move that leaves the area is treated as real, and the strategy joins

@@ -15,6 +15,7 @@ import { dayTrade, madeUpFunds, realFunds } from "./daytrade.ts";
 import { type Market, simulate, type Strategy } from "./engine.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
 import { stockMomentum } from "./momentum.ts";
+import { halfSpreads } from "./spreads.ts";
 
 const END = "2026-11-30";
 const SPLIT = "2023";
@@ -102,12 +103,21 @@ for (const [id, name, ...symbols] of [
 ] as const) {
   if (!only.has(id)) continue;
   const [signal, up, down] = (await loadMinutes(symbols, END)).map((m) => sessions(m, calendar));
-  const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), config.nasdaq, options);
+  const run = (options = {}) => dayTrade(signal!, realFunds(signal!, up!, down!), config.day, options);
   await judge(`${id} ${name}`, run(), run({ cost: 0.0006 }), [run({ width: 0.75 }), run({ width: 1.25 })]);
+  // The assumed cost against real quotes, plus 0.01% for slippage and the fee on sales.
+  const half = await halfSpreads(symbols.slice(1), END);
+  for (const [fund, years] of half) {
+    console.log(`  half the spread of ${fund}:`, [...years].map(([y, h]) => `${y} ${(100 * h).toFixed(3)}%`).join("  "));
+  }
+  describe(`${id} at measured costs`, run({
+    cost: (day: string, side: -1 | 0 | 1) => half.get(symbols[side === 1 ? 1 : 2])!.get(day.slice(0, 4))! + 0.0001,
+  }));
+  console.log();
 }
 
 if (only.has(3)) {
-  const rules = config.nasdaq;
+  const rules = config.day;
   const both = (options: { cost?: number; width?: number }) => {
     const [a, b] = ["BTC", "ETH"].map((c) => {
       const s = usSessions(coins.get(c)!, calendar);

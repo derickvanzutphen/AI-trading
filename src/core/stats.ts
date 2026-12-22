@@ -17,6 +17,8 @@ export function quantile(x: readonly number[], q: number): number {
   return s[low]! + (s[high]! - s[low]!) * (at - low);
 }
 
+export const median = (x: readonly number[]): number => quantile(x, 0.5);
+
 /** Growth of 1, starting after the first return. */
 export function compound(returns: readonly number[]): number[] {
   let v = 1;

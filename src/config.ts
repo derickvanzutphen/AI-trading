@@ -5,14 +5,14 @@
 
 import type { CryptoRules } from "./core/crypto.ts";
 import type { Bands } from "./core/book.ts";
-import type { NasdaqRules } from "./core/nasdaq.ts";
+import type { DayMarket, DayRules } from "./core/daytrade.ts";
 import type { Limits } from "./core/risk.ts";
 import type { StockRules } from "./core/stocks.ts";
 
 export interface Config {
   run: number;
   crypto: CryptoRules & { share: number; pairs: string[] };
-  nasdaq: NasdaqRules & { share: number; signal: string };
+  day: DayRules & { share: number; markets: DayMarket[] };
   stocks: StockRules & { share: number; market: string; bands: Bands };
   limits: Limits;
   bands: Bands;
@@ -33,16 +33,15 @@ export const config: Config = {
     volatilityDays: 90,
   },
 
-  nasdaq: {
-    /** Stays at zero until this pod has been backtested on real prices. */
+  day: {
+    /** Share of the account for each market. */
     share: 0,
-    signal: "QQQ",
-    up: "TQQQ",
-    down: "SQQQ",
-    /** TQQQ and SQQQ move three times as much as the index each day. */
+    markets: [
+      { signal: "QQQ", up: "TQQQ", down: "SQQQ" },
+      { signal: "SOXX", up: "SOXL", down: "SOXS" },
+    ],
     leverage: 3,
     noiseDays: 14,
-    /** Daily volatility the pod is sized for, as a share of its capital. */
     volatility: 0.02,
   },
 

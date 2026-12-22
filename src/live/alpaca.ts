@@ -148,18 +148,18 @@ export class Alpaca {
 
   /** Half-hour bars in regular hours. `sip` is the whole market, `iex` is live. */
   async halfHours(
-    symbol: string, start: string, end: string | null, feed: "sip" | "iex",
-  ): Promise<Bar[]> {
+    symbols: readonly string[], start: string, end: string | null, feed: "sip" | "iex",
+  ): Promise<Map<string, Bar[]>> {
     const bars = await this.#bars("/v2/stocks/bars", {
-      symbols: symbol, timeframe: "30Min", start, feed, adjustment: "all", ...(end && { end }),
+      symbols: symbols.join(","), timeframe: "30Min", start, feed, adjustment: "all", ...(end && { end }),
     });
-    return (bars[symbol] ?? []).flatMap((b) => {
+    return new Map(symbols.map((symbol) => [symbol, (bars[symbol] ?? []).flatMap((b) => {
       const opened = Date.parse(b.t);
       const { day, time } = newYork(opened);
       if (time < "09:30" || time >= "16:00") return [];
       const mark = newYork(opened + 30 * 60_000).time;
       return [{ day, mark, open: b.o, close: b.c, vwap: b.vw, volume: b.v }];
-    });
+    })]));
   }
 
   /** Daily closes, adjusted for dividends and splits. */

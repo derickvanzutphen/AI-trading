@@ -38,7 +38,7 @@ function report(name: string, r: DayResult, before?: DayResult) {
     before ? `| before costs ${sharpe(before.returns, 252).toFixed(2)}` : "");
 }
 
-const rules = config.nasdaq;
+const rules = config.day;
 for (const [signal, up, down] of [["QQQ", "TQQQ", "SQQQ"], ["SOXX", "SOXL", "SOXS"]] as const) {
   const s = market.get(signal)!;
   const fund = realFunds(s, market.get(up)!, market.get(down)!);

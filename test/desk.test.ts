@@ -11,7 +11,7 @@ const HOUR = 60 * MINUTE;
 const MONDAY = Date.parse("2026-12-14T00:00:30Z");
 
 const both: Config = {
-  ...config, crypto: { ...config.crypto, share: 0.6 }, nasdaq: { ...config.nasdaq, share: 0.4 },
+  ...config, crypto: { ...config.crypto, share: 0.6 }, day: { ...config.day, share: 0.4 },
 };
 
 /** Prices that wobble around a trend, so volatility is never zero. */
@@ -103,14 +103,14 @@ test("paused means no orders at all", async () => {
   assert.equal(store.get("heartbeat"), exchange.now - MINUTE);
 });
 
-test("the Nasdaq pod trades a breakout and is flat before the close", async () => {
-  // Quiet days, then a rally from 11:00 New York time on Monday.
-  const rally = Date.parse("2026-12-14T16:00:00Z");
+test("day trades a rise and a fall at once and is flat before the close", async () => {
+  // Quiet days, then the Nasdaq rises and chip stocks fall from 11:00 New York time on Monday.
+  const start = Date.parse("2026-12-14T16:00:00Z");
+  const moves: Record<string, number> = { QQQ: 0.03, TQQQ: 0.09, SQQQ: -0.09, SOXX: -0.03, SOXL: -0.09, SOXS: 0.09 };
   const price = (symbol: string, at: number) => {
+    if (!(symbol in moves)) return 100 * Math.exp(-0.005 * (at - MONDAY) / (24 * HOUR));
     const quiet = 100 * (1 + 0.003 * Math.sin(at / (7 * HOUR)));
-    const move = Math.max(0, Math.min(1, (at - rally) / (4 * HOUR)));
-    if (symbol.length > 4) return 100 * Math.exp(-0.005 * (at - MONDAY) / (24 * HOUR));
-    return symbol === "SQQQ" ? quiet / (1 + 0.09 * move) : quiet * (1 + (symbol === "TQQQ" ? 0.09 : 0.03) * move);
+    return quiet * (1 + moves[symbol]! * Math.max(0, Math.min(1, (at - start) / (4 * HOUR))));
   };
   const { exchange, open } = setUp(price, both);
   const desk = open();
@@ -121,7 +121,7 @@ test("the Nasdaq pod trades a breakout and is flat before the close", async () =
     for (const s of exchange.units.keys()) held.add(s);
     exchange.now += MINUTE;
   }
-  assert.deepEqual(held, new Set(["TQQQ"]));
+  assert.deepEqual(held, new Set(["TQQQ", "SOXS"]));
   assert.ok(exchange.equity > 100_000);
 });
 

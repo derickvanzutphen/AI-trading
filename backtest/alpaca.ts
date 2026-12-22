@@ -26,7 +26,7 @@ export interface Listing extends Asset { status: string; tradable: boolean }
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 let slot = 0;
 
-async function get<T>(url: string, query: Record<string, string>): Promise<T> {
+export async function get<T>(url: string, query: Record<string, string>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     const now = Date.now();
     slot = Math.max(slot, now) + 60_000 / PER_MINUTE;

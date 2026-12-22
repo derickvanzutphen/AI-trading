@@ -7,7 +7,7 @@ import { predict, train } from "../backtest/gbdt.ts";
 import { halfHours, sessions } from "../backtest/alpaca.ts";
 import { dayTrade, madeUpFunds } from "../backtest/daytrade.ts";
 import { config } from "../src/config.ts";
-import { prepare } from "../src/core/nasdaq.ts";
+import { prepare } from "../src/core/daytrade.ts";
 import { random } from "../src/core/random.ts";
 import { compound } from "../src/core/stats.ts";
 
@@ -92,7 +92,7 @@ test("a day trade joins a breakout a minute late and earns the fund's move minus
   const quiet = (d: number, m: number) => 100 * (1 + (d % 2 ? 0.01 : -0.01) * (m / 389) ** 4);
   const rally = (m: number) => 100 * (1 + 0.04 * Math.min(1, Math.max(0, (m - 89) / 120)));
   const signal = minutes(17, (d, m) => (d === 16 ? rally(m) : quiet(d, m)));
-  const rules = { ...config.nasdaq, noiseDays: 14 };
+  const rules = { ...config.day, noiseDays: 14 };
   const r = dayTrade(signal, madeUpFunds(signal, 3), rules, { cost: 0.001 });
   const setup = prepare(signal.slice(1, 16).flatMap(halfHours), rules)!;
   const before = signal[15]!.close.at(-1)!;
