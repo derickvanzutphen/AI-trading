@@ -14,6 +14,14 @@ const date = (iso, options = { day: "numeric", month: "long", year: "numeric" })
   new Date(`${iso}T12:00Z`).toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
 const clock = (ms, options = { dateStyle: "medium", timeStyle: "short" }) =>
   new Date(ms).toLocaleString("en-GB", options);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** What a symbol stands for, and how to write it. Coins trade as pairs with the dollar. */
+const NAMES = {
+  BTC: "Bitcoin", ETH: "Ether", SOL: "Solana",
+  TQQQ: "Nasdaq-100, three times up", SQQQ: "Nasdaq-100, three times down",
+};
+const ticker = (symbol) => symbol.replace(/\/?USD$/, "");
+const nameOf = (symbol) => NAMES[ticker(symbol)] ?? ticker(symbol);
 const dollars = (x) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 // The backtest and the risk report
@@ -110,8 +118,9 @@ function meter(name, value, limit, text) {
 
 function showLimits(limits, state) {
   const { risk } = state ?? {};
-  const invested = Object.values(state?.positions ?? {}).reduce((a, b) => a + b, 0);
-  const biggest = Math.max(0, ...Object.values(state?.positions ?? {}));
+  const weights = (state?.holdings ?? []).map((h) => h.weight);
+  const invested = weights.reduce((a, b) => a + b, 0);
+  const biggest = Math.max(0, ...weights);
   const now = (text) => risk ? `${text} ` : "";
   $("meters").replaceChildren(
     meter("Loss in one day", -(risk?.dayReturn ?? 0), limits.dailyLoss,
@@ -167,8 +176,48 @@ function showRace(state) {
   });
 }
 
+function showHoldings({ holdings, crypto, nasdaq }) {
+  const cash = Math.max(0, 1 - holdings.reduce((sum, h) => sum + h.weight, 0));
+  const invested = Math.round(100 * (1 - cash));
+  $("holdings-title").textContent = invested < 2 ? "All in cash, waiting for a trend"
+    : `${invested}% invested, ${100 - invested}% in cash`;
+  const share = (weight, colour) => el("div", { class: "share" },
+    el("b", {}, percent(weight, 1)), el("i", { style: `width:${100 * weight}%;background:${colour}` }));
+  fillTable($("held"), ["Holding", "Share of the account", "Gain or loss so far", "Held since"], [
+    ...holdings.map((h) => [
+      el("div", { class: "what" }, el("b", {}, nameOf(h.symbol)), el("span", {}, ticker(h.symbol))),
+      share(h.weight, DESK), signed(h.gain), clock(h.since, { day: "numeric", month: "short" }),
+    ]),
+    [el("b", {}, "Cash"), share(cash, "var(--quiet)"), "", ""],
+  ]);
+  $("coins").replaceChildren(
+    ...(crypto?.coins ?? []).map((c) => {
+      const text = `${c.legs.filter(Boolean).length} of ${c.legs.length} trends point up`;
+      return el("li", {}, el("b", {}, nameOf(c.pair)),
+        el("div", { class: "legs", role: "img", "aria-label": text },
+          ...c.legs.map((on, i) => el("i", { class: on ? "on" : "", title: `${crypto.lookbacks[i]} days` }))),
+        el("p", {}, text));
+    }),
+    ...(nasdaq.share ? [el("li", {}, el("b", {}, "Nasdaq day trade"),
+      el("p", {}, nasdaq.side ? `Betting on a ${nasdaq.side > 0 ? "rise" : "fall"}` : "No position"))] : []),
+  );
+}
+
+function showTrades({ trades, totals }) {
+  const { count, sales, wins, cost } = totals;
+  $("trade-story").textContent = `${plural(count, "trade")} so far.` +
+    (sales ? ` ${wins} of ${plural(sales, "sale")} made money.` : "") +
+    (cost === null ? "" : ` A trade has cost ${percent(cost, 2)} on average, fee included.`);
+  fillTable($("trades"), ["When", "What", "Share of the account", "Profit or loss", "Cost of the trade"],
+    trades.length ? trades.slice(0, 20).map((t) => [
+      clock(t.at),
+      `${t.side === "buy" ? "Bought" : "Sold"} ${nameOf(t.symbol)}${t.status === "filled" ? "" : ` (${t.status.replaceAll("_", " ")})`}`,
+      percent(t.weight, 1), t.gain === null ? "" : signed(t.gain), t.cost === null ? "" : percent(t.cost, 2),
+    ]) : [["No trades yet", "", "", "", ""]]);
+}
+
 function showLive(state) {
-  const { start, equity, risk, positions } = state;
+  const { start, equity, risk, totals } = state;
   const gain = equity / start.equity - 1;
   $("live").hidden = $("holdings").hidden = $("holdings-link").hidden = $("log").hidden = $("pulse").hidden = false;
   $("headline").textContent = Math.abs(gain) < 0.0005
@@ -193,28 +242,12 @@ function showLive(state) {
   $("figures").replaceChildren(
     figure("Account value", dollars(equity), DESK), figure("Since the start", signed(gain)),
     figure("Today", signed(risk.dayReturn)), figure("Below its peak", percent(risk.drawdown, 1)),
-    figure("Trades so far", String(state.tradeCount)),
+    figure("Trades so far", String(totals.count)),
   );
 
-  const cash = Math.max(0, 1 - Object.values(positions).reduce((a, b) => a + b, 0));
-  const NAMES = { "BTC/USD": "Bitcoin", "ETH/USD": "Ether", "SOL/USD": "Solana" };
-  $("holdings-title").textContent = cash > 0.98 ? "All in cash, waiting for a trend" : `${percent(1 - cash)} invested now`;
-  $("coins").replaceChildren(
-    ...(state.crypto?.coins ?? []).map((c) => el("li", {},
-      el("b", {}, percent(positions[c.pair.replace("/", "")] ?? 0)), el("span", {}, NAMES[c.pair] ?? c.pair),
-      el("div", { class: "legs", role: "img", "aria-label": `Riding ${c.legs.filter(Boolean).length} of ${c.legs.length} trends` },
-        ...c.legs.map((on, i) => el("i", { class: on ? "on" : "", title: `${state.crypto.lookbacks[i]} days` }))),
-      el("p", {}, `Riding ${c.legs.filter(Boolean).length} of ${c.legs.length} trends`))),
-    el("li", {}, el("b", {}, percent(cash)), el("span", {}, "Cash")),
-    ...(state.nasdaq.share ? [el("li", {},
-      el("b", {}, percent((positions.TQQQ ?? 0) + (positions.SQQQ ?? 0))), el("span", {}, "Nasdaq day trade"),
-      el("p", {}, state.nasdaq.side ? `Betting on a ${state.nasdaq.side > 0 ? "rise" : "fall"}` : "No position"))] : []),
-  );
+  showHoldings(state);
   showLimits(state.limits, state);
-  fillTable($("trades"), ["When", "What", "Size", "Result"], state.trades.length
-    ? state.trades.slice(0, 20).map((t) => [clock(t.at), `${t.side === "buy" ? "Bought" : "Sold"} ${t.symbol}`,
-      percent(t.weight, 1), t.status])
-    : [["No trades yet", "", "", ""]]);
+  showTrades(state);
   $("events").replaceChildren(...(state.events.length
     ? state.events.slice(0, 12).map((e) => el("li", { class: e.level }, el("time", {}, clock(e.at)), e.text))
     : [el("li", {}, "Nothing to report.")]));

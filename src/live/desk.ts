@@ -13,7 +13,9 @@ import type { Side } from "../core/intraday.ts";
 import { choose, holdings, prepare, type Setup } from "../core/nasdaq.ts";
 import { assess, constrain, opening, type RiskState, type Ruling } from "../core/risk.ts";
 import type { Leg } from "../core/trend.ts";
-import { type Alpaca, AlpacaError, type Clock, newYork, plain } from "./alpaca.ts";
+import {
+  type Alpaca, AlpacaError, type Clock, newYork, type Order, plain, type Position,
+} from "./alpaca.ts";
 import type { Store } from "./store.ts";
 
 const MINUTE = 60_000;
@@ -23,11 +25,23 @@ const DAY = 24 * HOUR;
 const STALE = 10 * MINUTE;
 /** Skip a purchase that the remaining cash has cut to less than this share of the account. */
 const SMALLEST = 0.005;
+/** Alpaca's fee for a market order on a coin. Stocks and funds are free of commission. */
+const COIN_FEE = 0.0025;
 
 interface CryptoState {
   day: string;
   hour: number;
   coins: Record<string, { legs: Leg[]; view: Outlook; weight: number }>;
+}
+
+/** One line of the holdings on the website. */
+interface Holding {
+  symbol: string;
+  /** Share of the account. */
+  weight: number;
+  /** Profit or loss since it was bought. */
+  gain: number;
+  since: number;
 }
 
 interface NasdaqState {
@@ -62,7 +76,7 @@ export class Desk {
   }
 
   async tick(now: number): Promise<void> {
-    const [account, held, clock] = await Promise.all([
+    const [account, positions, clock] = await Promise.all([
       this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.clock(),
     ]);
     const day = utcDay(now);
@@ -74,8 +88,11 @@ export class Desk {
     this.#store.addEquity(now, account.equity);
     this.#store.setDay(day, account.equity);
     this.#store.set("heartbeat", now);
-    this.#store.set("positions", Object.fromEntries(
-      [...held].map(([symbol, value]) => [symbol, value / account.equity])));
+    const before = this.#store.get<Holding[]>("holdings") ?? [];
+    this.#store.set("holdings", positions.map(({ symbol, value, gain }): Holding => ({
+      symbol, weight: value / account.equity, gain,
+      since: before.find((h) => h.symbol === symbol)?.since ?? now,
+    })));
 
     await this.#guard(now, "benchmarks", () => this.#benchmarks(now));
     const crypto = await this.#guard(now, "crypto", () => this.#crypto(now));
@@ -84,12 +101,13 @@ export class Desk {
 
     const targets = constrain(this.#targets(), ruling.size, this.#config.limits);
     const { bands, limits } = this.#config;
+    const held = new Map(positions.map((p) => [p.symbol, p.value]));
     const orders = planOrders(account.equity, held, targets, bands, limits.single)
       .filter((o) => clock.open || !this.#isFund(o.symbol))
       // Getting out never waits for the next decision. That covers a limit that was just hit and
       // a sale that failed a minute ago.
       .filter((o) => crypto || nasdaq || o.close);
-    await this.#execute(now, orders, account.equity);
+    await this.#execute(now, orders, account.equity, positions);
   }
 
   #riskState(day: string, equity: number): RiskState {
@@ -219,9 +237,13 @@ export class Desk {
     return targets;
   }
 
-  async #execute(now: number, orders: OrderPlan[], equity: number): Promise<void> {
+  async #execute(
+    now: number, orders: OrderPlan[], equity: number, positions: Position[],
+  ): Promise<void> {
+    if (!orders.length) return;
     // The same minute can never send the same order twice, even after a crash and a retry.
     const slot = Math.floor(now / MINUTE);
+    const screen = await this.#screen(now, orders);
     for (const order of orders) {
       const { symbol, side } = order;
       const pair = this.#config.crypto.pairs.find((p) => plain(p) === symbol);
@@ -239,9 +261,13 @@ export class Desk {
           ? await this.#alpaca.close(symbol)
           : await this.#alpaca[side](name, value, id);
         if (!sent) continue;
-        const status = await this.#settle(sent.id, sent.status);
+        const { status, filledPrice } = await this.#settle(sent);
+        const seen = screen.get(symbol);
+        const slip = seen && filledPrice ? (side === "buy" ? 1 : -1) * (filledPrice / seen - 1) : null;
         this.#store.addTrade(sent.id, {
           at: now, pod, symbol: name, side, weight: value / equity, status,
+          gain: side === "sell" ? positions.find((p) => p.symbol === symbol)?.gain ?? null : null,
+          cost: slip === null ? null : slip + (pair ? COIN_FEE : 0),
         });
       } catch (error) {
         if (!(error instanceof AlpacaError)) throw error;
@@ -250,13 +276,31 @@ export class Desk {
     }
   }
 
+  /** Prices just before the orders go out, to measure afterwards what each trade really cost. */
+  async #screen(now: number, orders: OrderPlan[]): Promise<Map<string, number>> {
+    const symbols = orders.map((o) => o.symbol);
+    const pairs = this.#config.crypto.pairs.filter((p) => symbols.includes(plain(p)));
+    const seen = new Map<string, number>();
+    // Measuring must never hold up an order.
+    await this.#guard(now, "prices", async () => {
+      if (pairs.length) {
+        for (const [pair, q] of await this.#alpaca.cryptoPrices(pairs)) seen.set(plain(pair), q.price);
+      }
+      for (const symbol of symbols.filter((s) => this.#isFund(s))) {
+        seen.set(symbol, (await this.#alpaca.lastTrade(symbol)).price);
+      }
+      return true;
+    });
+    return seen;
+  }
+
   /** Wait a few seconds for the fill, so that sales free their cash before the buys. */
-  async #settle(id: string, status: string): Promise<string> {
-    for (let i = 0; i < 5 && !FINAL.has(status); i++) {
+  async #settle(order: Order): Promise<Order> {
+    for (let i = 0; i < 5 && !FINAL.has(order.status); i++) {
       await this.#wait(1000);
-      status = (await this.#alpaca.order(id)).status;
+      order = await this.#alpaca.order(order.id);
     }
-    return status;
+    return order;
   }
 
   // Benchmarks
@@ -298,7 +342,7 @@ export class Desk {
       equity: minutes.at(-1)?.value ?? null,
       risk: risk && { ...ruling, benched: risk.benched !== null, stopped: risk.stopped },
       limits: this.#config.limits,
-      positions: store.get<Record<string, number>>("positions") ?? {},
+      holdings: (store.get<Holding[]>("holdings") ?? []).sort((a, b) => b.weight - a.weight),
       crypto: crypto && {
         hour: crypto.hour * HOUR, lookbacks: this.#config.crypto.lookbacks,
         coins: Object.entries(crypto.coins).map(([pair, c]) => ({
@@ -312,7 +356,7 @@ export class Desk {
       },
       days: store.days(),
       today: minutes.filter((_, i) => i % 5 === 0 || i === minutes.length - 1),
-      trades: store.trades(50), tradeCount: store.tradeCount(), events: store.events(30),
+      trades: store.trades(50), totals: store.tradeTotals(), events: store.events(30),
     };
   }
 }

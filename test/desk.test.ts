@@ -125,6 +125,38 @@ test("the Nasdaq pod trades a breakout and is flat before the close", async () =
   assert.ok(exchange.equity > 100_000);
 });
 
+test("reports every holding, what each trade cost and what each sale made", async () => {
+  const crash = MONDAY + 26 * HOUR;
+  const { exchange, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1));
+  exchange.slippage = 0.0004;
+  const desk = open();
+  await run(desk, exchange, 26 * 60);
+  const { holdings, totals } = desk.state(exchange.now);
+  assert.deepEqual(new Set(holdings.map((h) => h.symbol)), new Set(["BTCUSD", "ETHUSD", "SOLUSD"]));
+  assert.ok(holdings.every((h) => h.since < MONDAY + 2 * MINUTE && h.gain > 0));
+  assert.ok(Math.abs(totals.cost! - 0.0029) < 1e-5, "0.04% worse than the screen, plus the 0.25% fee");
+  await run(desk, exchange, 1);
+  const after = desk.state(exchange.now);
+  assert.equal(after.totals.sales, 3);
+  assert.equal(after.totals.wins, 0);
+  assert.ok(after.trades.slice(0, 3).every((t) => t.side === "sell" && t.gain! < -0.1));
+  await run(desk, exchange, 1);
+  assert.deepEqual(desk.state(exchange.now).holdings, []);
+});
+
+test("a database from the first version gains the new columns and keeps its trades", () => {
+  const sql = memorySql();
+  sql.exec(`CREATE TABLE trades (
+    id TEXT PRIMARY KEY, at INTEGER NOT NULL, pod TEXT NOT NULL, symbol TEXT NOT NULL,
+    side TEXT NOT NULL, weight REAL NOT NULL, status TEXT NOT NULL)`);
+  sql.exec("INSERT INTO trades VALUES (?, ?, ?, ?, ?, ?, ?)", "a", 1, "crypto", "ETH/USD", "buy", 0.06, "filled");
+  const [trade] = new Store(sql).trades(5);
+  assert.deepEqual({ ...trade }, {
+    at: 1, pod: "crypto", symbol: "ETH/USD", side: "buy", weight: 0.06, status: "filled", gain: null, cost: null,
+  });
+  assert.deepEqual({ ...new Store(sql).tradeTotals() }, { count: 1, sales: 0, wins: 0, cost: null });
+});
+
 test("the public page never shows a market price", async () => {
   const { exchange, open } = setUp(drift(0.01), both);
   const desk = open();

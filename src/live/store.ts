@@ -8,6 +8,10 @@ export interface Trade {
   /** Size as a share of the account. */
   weight: number;
   status: string;
+  /** For a sale: profit or loss since the purchase. */
+  gain: number | null;
+  /** What the trade cost, fee included, against the price on screen just before it. */
+  cost: number | null;
 }
 
 export interface Event {
@@ -46,6 +50,13 @@ export class Store {
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, level TEXT NOT NULL, text TEXT NOT NULL);
     `);
+    // The desk opened with a smaller table of trades.
+    const columns = sql.exec("SELECT name FROM pragma_table_info('trades')").toArray();
+    for (const column of ["gain", "cost"]) {
+      if (!columns.some((c) => c["name"] === column)) {
+        sql.exec(`ALTER TABLE trades ADD COLUMN ${column} REAL`);
+      }
+    }
   }
 
   get<T>(key: string): T | null {
@@ -84,18 +95,22 @@ export class Store {
   }
 
   addTrade(id: string, t: Trade): void {
-    this.#sql.exec("INSERT OR REPLACE INTO trades VALUES (?, ?, ?, ?, ?, ?, ?)",
-      id, t.at, t.pod, t.symbol, t.side, t.weight, t.status);
+    this.#sql.exec("INSERT OR REPLACE INTO trades VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, t.at, t.pod, t.symbol, t.side, t.weight, t.status, t.gain, t.cost);
   }
 
   trades(limit: number): Trade[] {
     return this.#sql.exec(
-      "SELECT at, pod, symbol, side, weight, status FROM trades ORDER BY at DESC LIMIT ?", limit)
-      .toArray() as unknown as Trade[];
+      "SELECT at, pod, symbol, side, weight, status, gain, cost FROM trades ORDER BY at DESC LIMIT ?",
+      limit).toArray() as unknown as Trade[];
   }
 
-  tradeCount(): number {
-    return this.#sql.exec("SELECT count(*) AS n FROM trades").one()["n"] as number;
+  /** Totals over every trade so far. The average cost counts each trade by its size. */
+  tradeTotals(): { count: number; sales: number; wins: number; cost: number | null } {
+    return this.#sql.exec(`
+      SELECT count(*) AS count, count(gain) AS sales, coalesce(sum(gain > 0), 0) AS wins,
+        sum(cost * weight) / sum(CASE WHEN cost IS NULL THEN NULL ELSE weight END) AS cost
+      FROM trades`).one() as unknown as ReturnType<Store["tradeTotals"]>;
   }
 
   log(at: number, level: Event["level"], text: string): void {

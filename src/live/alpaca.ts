@@ -18,6 +18,15 @@ export interface Clock {
   closes: number;
 }
 
+export interface Position {
+  /** Written without a slash. */
+  symbol: string;
+  /** Market value in dollars. */
+  value: number;
+  /** Profit or loss since it was bought, as a share of what it cost. */
+  gain: number;
+}
+
 export interface Order {
   id: string;
   symbol: string;
@@ -174,11 +183,12 @@ export class Alpaca {
     return { equity: Number(a.equity), spendable: Number(a.non_marginable_buying_power) };
   }
 
-  /** Market value by symbol, written without a slash. */
-  async positions(): Promise<Map<string, number>> {
-    const rows = await this.#call<{ symbol: string; market_value: string }[]>(
-      `${PAPER}/v2/positions`);
-    return new Map(rows.map((p) => [plain(p.symbol), Number(p.market_value)]));
+  async positions(): Promise<Position[]> {
+    const rows = await this.#call<
+      { symbol: string; market_value: string; unrealized_plpc: string }[]>(`${PAPER}/v2/positions`);
+    return rows.map((p) => ({
+      symbol: plain(p.symbol), value: Number(p.market_value), gain: Number(p.unrealized_plpc),
+    }));
   }
 
   async buy(symbol: string, dollars: number, id: string): Promise<Order> {

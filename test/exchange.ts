@@ -16,7 +16,12 @@ export class Exchange {
   refuse = false;
   /** Age of every quote, in milliseconds. */
   delay = 0;
+  /** Every fill is this much worse than the price on screen. */
+  slippage = 0;
   readonly #seen = new Set<string>();
+  /** What the units still held have cost. */
+  readonly #paid = new Map<string, number>();
+  readonly #fills = new Map<string, number>();
   readonly #price: (symbol: string, at: number) => number;
 
   constructor(now: number, price: (symbol: string, at: number) => number) {
@@ -54,8 +59,11 @@ export class Exchange {
       return ok({ is_open: this.open, next_close: new Date(closes).toISOString() });
     }
     if (path === "/v2/positions") {
-      return ok([...this.units].map(([symbol, u]) =>
-        ({ symbol, market_value: `${u * this.#price(symbol, this.now)}` })));
+      return ok([...this.units].map(([symbol, u]) => {
+        const value = u * this.#price(symbol, this.now);
+        const gain = value / this.#paid.get(symbol)! - 1;
+        return { symbol, market_value: `${value}`, unrealized_plpc: `${gain}` };
+      }));
     }
     if (path.startsWith("/v2/positions/") && method === "DELETE") {
       const symbol = path.split("/").at(-1)!;
@@ -104,17 +112,28 @@ export class Exchange {
   #fill(symbol: string, side: string, value: number) {
     if (this.refuse) return { status: 403, body: { message: "insufficient balance" } };
     if (side === "buy" && value > this.cash) return { status: 403, body: { message: "no cash" } };
-    const units = (this.units.get(symbol) ?? 0) + (side === "buy" ? value : -value) / this.#price(symbol, this.now);
-    if (units * this.#price(symbol, this.now) < 1e-6) this.units.delete(symbol);
-    else this.units.set(symbol, units);
+    const price = this.#price(symbol, this.now) * (1 + (side === "buy" ? this.slippage : -this.slippage));
+    const had = this.units.get(symbol) ?? 0;
+    const units = had + (side === "buy" ? value : -value) / price;
+    const paid = this.#paid.get(symbol) ?? 0;
+    if (units * price < 1e-6) {
+      this.units.delete(symbol);
+      this.#paid.delete(symbol);
+    } else {
+      this.units.set(symbol, units);
+      this.#paid.set(symbol, side === "buy" ? paid + value : (paid * units) / had);
+    }
     this.cash += side === "buy" ? -value : value;
     const id = `order-${this.orders.length}`;
     this.orders.push({ id, symbol, side, value });
+    this.#fills.set(id, price);
     return { status: 200, body: this.#order(id, symbol, side) };
   }
 
   #order(id: string, symbol: string, side: string) {
-    return { id, symbol, side, status: "filled", filled_qty: "1", filled_avg_price: "1" };
+    return {
+      id, symbol, side, status: "filled", filled_qty: "1", filled_avg_price: `${this.#fills.get(id)}`,
+    };
   }
 }
 
