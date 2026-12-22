@@ -13,6 +13,7 @@
   "positiveMonths": 0.56842,
   "bestMonth": 0.41829,
   "worstMonth": -0.17974,
+  "worstDay": -0.15018,
   "invested": 0.49272
  },
  "withoutBestDays": 0.4627,
@@ -26,7 +27,8 @@
   "calmar": 0.54794,
   "positiveMonths": 0.54737,
   "bestMonth": 0.60784,
-  "worstMonth": -0.37291
+  "worstMonth": -0.37291,
+  "worstDay": -0.39505
  },
  "stocks": {
   "total": 2.2844,
@@ -38,7 +40,8 @@
   "calmar": 0.47934,
   "positiveMonths": 0.65263,
   "bestMonth": 0.12924,
-  "worstMonth": -0.12612
+  "worstMonth": -0.12612,
+  "worstDay": -0.10781
  },
  "since2022": {
   "desk": {
@@ -51,7 +54,8 @@
    "calmar": 0.66388,
    "positiveMonths": 0.50847,
    "bestMonth": 0.34949,
-   "worstMonth": -0.17974
+   "worstMonth": -0.17974,
+   "worstDay": -0.094328
   },
   "bitcoin": {
    "total": 0.28985,
@@ -63,7 +67,8 @@
    "calmar": 0.079362,
    "positiveMonths": 0.54237,
    "bestMonth": 0.43567,
-   "worstMonth": -0.37291
+   "worstMonth": -0.37291,
+   "worstDay": -0.1538
   },
   "stocks": {
    "total": 0.64418,
@@ -75,7 +80,8 @@
    "calmar": 0.43435,
    "positiveMonths": 0.61017,
    "bestMonth": 0.10506,
-   "worstMonth": -0.092444
+   "worstMonth": -0.092444,
+   "worstDay": -0.058533
   }
  },
  "pods": [
@@ -91,7 +97,18 @@
    "positiveMonths": 0.50526,
    "bestMonth": 0.42898,
    "worstMonth": -0.20988,
+   "worstDay": -0.13609,
    "since2022": 0.14805,
+   "years": {
+    "2019": 0.60408,
+    "2020": 1.6509,
+    "2021": 2.2977,
+    "2022": -0.18717,
+    "2023": 1.0455,
+    "2024": 0.4151,
+    "2025": -0.097609,
+    "2026": -0.071257
+   },
    "correlation": 1
   },
   {
@@ -106,7 +123,18 @@
    "positiveMonths": 0.56842,
    "bestMonth": 0.1488,
    "worstMonth": -0.076854,
+   "worstDay": -0.043856,
    "since2022": 0.12455,
+   "years": {
+    "2019": -0.035497,
+    "2020": 0.25648,
+    "2021": 0.18956,
+    "2022": 0.19112,
+    "2023": 0.20285,
+    "2024": 0.036643,
+    "2025": 0.010356,
+    "2026": 0.18694
+   },
    "correlation": -0.026632
   }
  ],
