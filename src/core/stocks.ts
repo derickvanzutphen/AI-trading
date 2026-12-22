@@ -39,7 +39,7 @@ export const isCompany = (a: Asset): boolean => ["NYSE", "NASDAQ", "AMEX"].inclu
 
 /** "Rocket Lab Corporation Common Stock" becomes "Rocket Lab". */
 export const shortName = (name: string): string => name
-  .replace(/,?\s+(Class [A-Z]\b|Common (Stock|Shares?)|Ordinary Shares?|American Depositary|Sponsored|ADS|ADR|Subordinate Voting|Registry Shares?).*$/i, "")
+  .replace(/,?\s+(Class [A-Z]\b|Common (Stock|Shares?)|Ordinary Shares?|American Depositary|Sponsored|ADS|ADR|Subordinate Voting|- New York Registry).*$/i, "")
   .replace(/(,?\s+(Inc|Incorporated|Corp|Corporation|Company|Co|Ltd|Limited|plc|N\.?V|S\.?A|SE|AG)\.?)+$/i, "")
   .trim() || name;
 

@@ -158,6 +158,7 @@ test("owns the strongest companies in equal parts, bought once and by name", asy
   await run(desk, exchange, 4 * 24 * 60);
   assert.equal(exchange.orders.length, 20, "no more trades until the next month");
   assert.equal(desk.state(exchange.now).stocks.picks!.length, 20);
+  assert.equal(desk.state(exchange.now).names["SCH"], "SCH");
   assert.equal(store.events(9).filter((e) => e.text.startsWith("Ranked 60")).length, 1);
 });
 

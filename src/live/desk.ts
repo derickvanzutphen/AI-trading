@@ -12,7 +12,7 @@ import { type Outlook, outlook, step, warmUp, weigh } from "../core/crypto.ts";
 import { choose, holdings, prepare, type Setup } from "../core/daytrade.ts";
 import type { Side } from "../core/intraday.ts";
 import { assess, constrain, opening, type RiskState, type Ruling } from "../core/risk.ts";
-import { calm, strongest } from "../core/stocks.ts";
+import { calm, shortName, strongest } from "../core/stocks.ts";
 import type { Leg } from "../core/trend.ts";
 import {
   type Alpaca, AlpacaError, type Clock, newYork, type Order, plain, type Position,
@@ -49,7 +49,7 @@ interface StockState {
   month: string;
   /** Whether the S&P 500 is above its long average. */
   calm: boolean;
-  picks: { symbol: string; name: string }[];
+  picks: string[];
   /** Until this moment, orders go out to get from the old picks to the new ones. */
   until: number;
 }
@@ -277,11 +277,16 @@ export class Desk {
         const back = (days: number) => past.at(-1 - days)!.day;
         const all = await this.#alpaca.companies(
           `${back(62).slice(0, 7)}-01`, back(rules.from), back(rules.to), back(0));
-        picks = strongest(all, rules).map(({ symbol, name }) => ({ symbol, name }));
+        const chosen = strongest(all, rules);
+        picks = chosen.map((c) => c.symbol);
+        this.#store.set("names", {
+          ...this.#store.get<Record<string, string>>("names"),
+          ...Object.fromEntries(chosen.map((c) => [c.symbol, shortName(c.name)])),
+        });
         this.#store.log(now, "info",
           `Ranked ${all.length} US companies and chose ${picks.length} for the month`);
       }
-      const empty = !picks.some((p) => held.has(p.symbol));
+      const empty = !picks.some((symbol) => held.has(symbol));
       state = { day, month, calm: up, picks, until: picks.length && (fresh || empty) ? now + PATIENCE : 0 };
       this.#store.set("stocks", state);
     }
@@ -312,7 +317,7 @@ export class Desk {
     }
     // Between two choices a stock keeps the weight it has grown or shrunk to.
     const chosen = this.#store.get<StockState>("stocks");
-    const picks = stocks.share && chosen ? chosen.picks.map((p) => p.symbol) : [];
+    const picks = stocks.share && chosen ? chosen.picks : [];
     for (const [symbol, value] of held) {
       if (this.#pod(symbol) === "stocks") {
         targets.set(symbol, picks.includes(symbol) ? value / equity : 0);
@@ -433,13 +438,17 @@ export class Desk {
     const stocks = store.get<StockState>("stocks");
     const { state: risk, ...ruling } = store.get<Ruling>("ruling") ?? { state: null };
     const minutes = store.equitySince(now - DAY);
+    const holdings = (store.get<Holding[]>("holdings") ?? []).sort((a, b) => b.weight - a.weight);
+    const trades = store.trades(50);
+    const names = store.get<Record<string, string>>("names") ?? {};
+    const shown = new Set([...holdings, ...trades].map((x) => x.symbol));
     return {
       now, heartbeat: store.get<number>("heartbeat"), paused: this.#paused,
       start: store.get<{ day: string; equity: number }>("start"),
       equity: minutes.at(-1)?.value ?? null,
       risk: risk && { ...ruling, benched: risk.benched !== null, stopped: risk.stopped },
       limits: this.#config.limits,
-      holdings: (store.get<Holding[]>("holdings") ?? []).sort((a, b) => b.weight - a.weight),
+      holdings, names: Object.fromEntries(Object.entries(names).filter(([symbol]) => shown.has(symbol))),
       crypto: crypto && {
         hour: crypto.hour * HOUR, lookbacks: this.#config.crypto.lookbacks,
         coins: Object.entries(crypto.coins).map(([pair, c]) => ({
@@ -458,7 +467,7 @@ export class Desk {
       },
       days: store.days(),
       today: minutes.filter((_, i) => i % 5 === 0 || i === minutes.length - 1),
-      trades: store.trades(50), totals: store.tradeTotals(), events: store.events(30),
+      trades, totals: store.tradeTotals(), events: store.events(30),
     };
   }
 }

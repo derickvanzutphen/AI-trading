@@ -1,6 +1,8 @@
 import { el, fillTable, lineChart, pairedBars } from "./chart.js";
 
 const $ = (id) => document.getElementById(id);
+/** The desk's last answer, once there is one. */
+let latest = null;
 const DESK = "var(--desk)";
 const MARKET = "var(--market)";
 
@@ -19,9 +21,11 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const NAMES = {
   BTC: "Bitcoin", ETH: "Ether", SOL: "Solana",
   TQQQ: "Nasdaq-100, three times up", SQQQ: "Nasdaq-100, three times down",
+  SOXL: "Chip stocks, three times up", SOXS: "Chip stocks, three times down",
 };
+const MARKETS = { QQQ: "Nasdaq-100", SOXX: "Chip stocks" };
 const ticker = (symbol) => symbol.replace(/\/?USD$/, "");
-const nameOf = (symbol) => NAMES[ticker(symbol)] ?? ticker(symbol);
+const nameOf = (symbol) => NAMES[ticker(symbol)] ?? latest?.names[symbol] ?? ticker(symbol);
 const dollars = (x) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 // The backtest and the risk report
@@ -176,13 +180,14 @@ function showRace(state) {
   });
 }
 
-function showHoldings({ holdings, crypto, nasdaq }) {
+function showHoldings({ holdings, crypto, day, stocks }) {
   const cash = Math.max(0, 1 - holdings.reduce((sum, h) => sum + h.weight, 0));
   const invested = Math.round(100 * (1 - cash));
-  $("holdings-title").textContent = invested < 2 ? "All in cash, waiting for a trend"
+  $("holdings-title").textContent = invested < 2 ? "All in cash, waiting for a chance"
     : `${invested}% invested, ${100 - invested}% in cash`;
+  const widest = Math.max(cash, ...holdings.map((h) => h.weight));
   const share = (weight, colour) => el("div", { class: "share" },
-    el("b", {}, percent(weight, 1)), el("i", { style: `width:${100 * weight}%;background:${colour}` }));
+    el("b", {}, percent(weight, 1)), el("i", { style: `width:${(100 * weight) / widest}%;background:${colour}` }));
   fillTable($("held"), ["Holding", "Share of the account", "Gain or loss so far", "Held since"], [
     ...holdings.map((h) => [
       el("div", { class: "what" }, el("b", {}, nameOf(h.symbol)), el("span", {}, ticker(h.symbol))),
@@ -190,17 +195,33 @@ function showHoldings({ holdings, crypto, nasdaq }) {
     ]),
     [el("b", {}, "Cash"), share(cash, "var(--quiet)"), "", ""],
   ]);
-  $("coins").replaceChildren(
-    ...(crypto?.coins ?? []).map((c) => {
-      const text = `${c.legs.filter(Boolean).length} of ${c.legs.length} trends point up`;
-      return el("li", {}, el("b", {}, nameOf(c.pair)),
-        el("div", { class: "legs", role: "img", "aria-label": text },
-          ...c.legs.map((on, i) => el("i", { class: on ? "on" : "", title: `${crypto.lookbacks[i]} days` }))),
-        el("p", {}, text));
-    }),
-    ...(nasdaq.share ? [el("li", {}, el("b", {}, "Nasdaq day trade"),
-      el("p", {}, nasdaq.side ? `Betting on a ${nasdaq.side > 0 ? "rise" : "fall"}` : "No position"))] : []),
-  );
+
+  const block = (title, rows, note) => el("div", {}, el("h3", {}, title),
+    el("dl", {}, ...rows.flatMap(([name, what]) => [el("dt", {}, name), el("dd", {}, what)])),
+    el("p", { class: "note" }, note));
+  const squares = ({ legs }) => {
+    const text = `${legs.filter(Boolean).length} of ${legs.length} trends point up`;
+    return el("div", { class: "legs", role: "img", "aria-label": text, title: text },
+      ...legs.map((on, i) => el("i", { class: on ? "on" : "", title: `${crypto.lookbacks[i]} days` })));
+  };
+  const blocks = [];
+  if (crypto?.coins.length) {
+    blocks.push(block("Crypto trends", crypto.coins.map((c) => [nameOf(c.pair), squares(c)]),
+      "Each square is one trend, from the last 5 days up to the last 360. A filled square is a trend the bot is riding. More filled squares mean a bigger position."));
+  }
+  if (day.share) {
+    blocks.push(block("Day trades", day.markets.map((m) =>
+      [MARKETS[m.signal] ?? m.signal, m.side ? `Betting on a ${m.side > 0 ? "rise" : "fall"}` : "No position"]),
+      "Checked every half hour while the US market is open. It bets on a move that is too big for the time of day, and always sells before the close."));
+  }
+  if (stocks.share) {
+    const chosen = stocks.month ? date(`${stocks.month}-15`, { month: "long", year: "numeric" }) : null;
+    blocks.push(block("Strongest stocks", [
+      ["Chosen", !chosen ? "At the next market open" : stocks.picks.length ? `${stocks.picks.length} companies for ${chosen}` : "None"],
+      ["US market", stocks.calm === undefined ? "Not checked yet" : stocks.calm ? "Above its long average" : "Below its long average"],
+    ], `Once a month it ranks the ${stocks.universe.toLocaleString("en-GB")} most traded US companies and buys the ones that rose most over the last year. It sells them all when the S&P 500 falls under its 200-day average.`));
+  }
+  $("why").replaceChildren(...blocks);
 }
 
 function showTrades({ trades, totals }) {
@@ -259,7 +280,6 @@ const read = async (path) => {
   return response.json();
 };
 
-let latest = null;
 async function refresh() {
   try {
     const state = await read("api/state");
