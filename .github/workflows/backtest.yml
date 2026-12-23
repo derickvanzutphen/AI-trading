@@ -11,7 +11,7 @@ on:
         description: The branch to test. Prices are cached for every branch when this runs from main
         default: main
       ideas:
-        description: Only test these ideas of the second study, such as 12,13
+        description: Only test these ideas, from 12 on, such as 19,20
 
 permissions:
   contents: write
@@ -51,9 +51,8 @@ jobs:
         env:
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
           ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
-      - name: Test more freedom
-        if: hashFiles('backtest/study-2.ts') != ''
-        run: npm run study-2 -- $IDEAS
+      - name: Test the ideas of the later studies
+        run: for study in backtest/study-*.ts; do npm run "$(basename "$study" .ts)" -- $IDEAS; done
         env:
           IDEAS: ${{ inputs.ideas }}
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
