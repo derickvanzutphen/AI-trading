@@ -357,7 +357,7 @@ export class Desk {
     if (now % DAY < HOUR || this.#store.get("benchmarked") === today) return false;
     const start = utcDay(now - 12 * DAY);
     const [stocks, coins] = await Promise.all([
-      this.#alpaca.stockDaily(BENCHMARKS, start, utcDay(now - DAY)),
+      this.#alpaca.stockDaily(BENCHMARKS, start, now),
       this.#alpaca.cryptoDaily(["BTC/USD"], start, today),
     ]);
     const returns = new Map<string, Record<string, number>>();
