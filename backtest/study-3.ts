@@ -4,16 +4,16 @@ import { writeFile } from "node:fs/promises";
 import { config } from "../src/config.ts";
 import { mean, sharpe, summarise } from "../src/core/stats.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
-import { listings, loadCalendar, loadDaily, loadMinutes, loadTable, sessions } from "./alpaca.ts";
+import { listings, loadCalendar, loadDaily, loadTable } from "./alpaca.ts";
 import { loadHourly } from "./binance.ts";
 import {
   type Book, COMPANIES, type Cost, type EventRules, events, hold, measureCosts, newsDays, nightBook, select, wildest,
 } from "./companies.ts";
 import * as crypto from "./crypto.ts";
-import { dayPods } from "./desk.ts";
+import { dayPods, nightPod } from "./desk.ts";
 import type { Strategy } from "./engine.ts";
 import { loadCompanies } from "./filings.ts";
-import { everyMarket, MARKETS, nasdaqNights } from "./idle.ts";
+import { everyMarket, MARKETS } from "./idle.ts";
 import {
   add, annual, byYear, chosen, compareWith, cut, describe, END, judge, percent, perYear, pods, realCosts, rows, type Series,
   SPLIT, tally,
@@ -168,16 +168,12 @@ function change(idea: number, name: string, after: Series, near: Series[]) {
 }
 
 if (only.has(22)) {
-  const [signal, fund] = (await loadMinutes(["QQQ", "TQQQ"], END)).map((m) => sessions(m, calendar));
-  const real = await realCosts(["TQQQ"]);
-  const pod = (average: number): Pod => ({
-    name: "nights", night: true, turn: 2, ...nasdaqNights(signal!, fund!, average, (day) => real("TQQQ", day)),
-  });
-  const main = account([pod(200)]);
+  const pod = async (average: number): Promise<Pod> => ({ ...await nightPod(calendar, { ...config.night, average }), turn: 2 });
+  const main = account([await pod(200)]);
   describe("22 the desk with Nasdaq nights", main);
   byYear(main);
-  change(22, "Idle money owns the Nasdaq at night", main, [account([pod(150)]), account([pod(250)])]);
-  ready.set(22, { pod: pod(200) });
+  change(22, "Idle money owns the Nasdaq at night", main, [account([await pod(150)]), account([await pod(250)])]);
+  ready.set(22, { pod: await pod(200) });
   console.log();
 }
 

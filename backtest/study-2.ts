@@ -37,7 +37,7 @@ const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
 const FROM = 365 * 1440;
 
 /** The desk as it was when the study was planned, before it could borrow. */
-const { desk } = await simulateDesk(1);
+const { desk } = await simulateDesk({ margin: 1, nights: false });
 compareWith(desk);
 /** The desk with every idea that passed. */
 let better: Series = desk;
@@ -278,7 +278,8 @@ if (only.has(15)) {
 
 if (only.has(16)) {
   const [signal, fund] = (await loadMinutes(["QQQ", "TQQQ"], END)).map((m) => sessions(m, calendar));
-  const run = (average: number, cost: (day: string) => number) => nasdaqNights(signal!, fund!, average, cost);
+  const run = (average: number, cost: (day: string) => number) =>
+    nasdaqNights(signal!, fund!, { leverage: 3, average, volatility: 0.02 }, cost);
   const main = run(200, () => 0.0003);
   judge("16 Own the Nasdaq at night", main, run(200, () => 0.0006), [run(150, () => 0.0003), run(250, () => 0.0003)]);
   byYear(main);

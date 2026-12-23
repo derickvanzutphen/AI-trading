@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Config, config } from "../src/config.ts";
-import { Alpaca } from "../src/live/alpaca.ts";
+import { Alpaca, newYork } from "../src/live/alpaca.ts";
 import { Desk } from "../src/live/desk.ts";
 import { Store } from "../src/live/store.ts";
 import { Exchange, memorySql } from "./exchange.ts";
@@ -109,7 +109,10 @@ const session = (moves: Record<string, number>, from = Date.parse("2026-12-14T16
   };
 const NASDAQ_UP = { QQQ: 0.03, TQQQ: 0.09, SQQQ: -0.09 };
 const SMALL_DOWN = { IWM: -0.03, TNA: -0.09, TZA: 0.09 };
-const TWO_MARKETS: Config = { ...config, day: { ...config.day, markets: [
+/** The rules without the night pod, and without day trades. */
+const DAYS: Config = { ...config, night: { ...config.night, volatility: 0 } };
+const NIGHTS: Config = { ...config, day: { ...config.day, markets: config.day.markets.map((m) => ({ ...m, volatility: 0 })) } };
+const TWO_MARKETS: Config = { ...DAYS, day: { ...config.day, markets: [
   { signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.01 },
   { signal: "IWM", up: "TNA", down: "TZA", leverage: 3, volatility: 0.01 },
 ] } };
@@ -152,7 +155,7 @@ test("looks again for a bar that is late, and trades the other market meanwhile"
 function bothRise() {
   const rising = drift(0.01);
   return setUp((s, at) => s.endsWith("USD") ? rising(s, at) : session(NASDAQ_UP)(s, at),
-    { ...config, crypto: { ...config.crypto, share: 0.6 } });
+    { ...DAYS, crypto: { ...config.crypto, share: 0.6 } });
 }
 
 test("coins get the money first, a day trade borrows a little on what is idle, and pays it back by the close", async () => {
@@ -189,7 +192,7 @@ test("a coin waits for money from a fund sale to settle, and is bought the next 
   const evening = Date.parse("2026-12-14T22:00:00Z");
   const price = (symbol: string, at: number) => session(NASDAQ_UP)(symbol, at) *
     (symbol.endsWith("USD") ? 1 + 0.6 * Math.max(0, Math.min(1, (at - evening) / HOUR)) : 1);
-  const { exchange, store, open } = setUp(price);
+  const { exchange, store, open } = setUp(price, DAYS);
   const desk = open();
   const coins = () => [...exchange.units].filter(([s]) => s.endsWith("USD"))
     .reduce((sum, [s, u]) => sum + u * price(s, exchange.now), 0) / exchange.equity;
@@ -202,6 +205,66 @@ test("a coin waits for money from a fund sale to settle, and is bought the next 
   assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 0);
 });
 
+/** Runs minute by minute, and notes in New York time when each order went out. */
+async function diary(desk: Desk, exchange: Exchange, minutes: number) {
+  const out: string[] = [];
+  for (let i = 0; i < minutes; i++) {
+    const [before, at] = [exchange.orders.length, newYork(exchange.now)];
+    await run(desk, exchange, 1);
+    out.push(...exchange.orders.slice(before).map((o) => `${at.day} ${at.time} ${o.side} ${o.symbol}`));
+    assert.ok(exchange.units.has("TQQQ") || exchange.cash >= 0);
+  }
+  return out;
+}
+
+test("idle money owns the Nasdaq from the evening to the next morning, weekends included", async () => {
+  const rising = (symbol: string, at: number) => session({})(symbol, at) * Math.exp(symbol.endsWith("USD") ? 0 : 0.0005 * (at - MONDAY) / (24 * HOUR));
+  const { exchange, store, open } = setUp(rising, NIGHTS);
+  exchange.now += 4 * 24 * HOUR;
+  const desk = open();
+  const orders = await diary(desk, exchange, 4 * 24 * 60);
+  assert.deepEqual(orders, [
+    "2026-12-18 15:55 buy TQQQ", "2026-12-21 09:35 sell TQQQ", "2026-12-21 15:55 buy TQQQ",
+  ]);
+  assert.ok(desk.state(exchange.now).night.held);
+  assert.ok(exchange.orders[0]!.value <= config.limits.single * 100_000 * 1.01 && exchange.cash > 0, "with its own money only");
+  assert.ok(store.trades(9).every((t) => t.pod === "night"));
+  assert.deepEqual(store.events(9), []);
+});
+
+test("stays out at night while the Nasdaq is below its average", async () => {
+  const falling = (symbol: string, at: number) => session({})(symbol, at) * Math.exp(-0.0005 * (at - MONDAY) / (24 * HOUR));
+  const { exchange, open } = setUp(falling);
+  const desk = open();
+  assert.deepEqual(await diary(desk, exchange, 26 * 60), []);
+  assert.deepEqual(desk.state(exchange.now).night, { signal: "QQQ", on: false, held: false });
+});
+
+test("a day trade ends and pays back its loan before the night pod buys the same fund", async () => {
+  const { exchange, store, open } = setUp(session(NASDAQ_UP));
+  const orders = await diary(open(), exchange, 40 * 60);
+  const edges = orders.filter((o) => /15:5|09:3/.test(o));
+  assert.deepEqual(edges.slice(0, 3), [
+    "2026-12-14 15:55 sell TQQQ", "2026-12-14 15:56 buy TQQQ", "2026-12-15 09:35 sell TQQQ",
+  ]);
+  const pods = store.trades(50).reverse().map((t) => t.pod);
+  assert.deepEqual(pods.slice(orders.indexOf(edges[0]!), orders.indexOf(edges[2]!) + 1), ["day", "night", "night"]);
+});
+
+test("a night position that can't be sold in the morning is sold as soon as it can", async () => {
+  const { exchange, open } = setUp(session({}), NIGHTS);
+  const desk = open();
+  exchange.now = Date.parse("2026-12-14T20:50:30Z");
+  await run(desk, exchange, 10);
+  assert.ok(exchange.units.has("TQQQ"));
+  exchange.refuse = true;
+  exchange.now = Date.parse("2026-12-15T14:30:30Z");
+  await run(desk, exchange, 60);
+  exchange.refuse = false;
+  await run(desk, exchange, 1);
+  assert.ok(!exchange.units.has("TQQQ"));
+});
+
 test("compares each day with the benchmarks, an hour after it ends", async () => {
   const { exchange, store, open } = setUp(drift(0.01));
   await run(open(), exchange, 25 * 60 + 1);
@@ -212,7 +275,7 @@ test("compares each day with the benchmarks, an hour after it ends", async () =>
 
 test("reports every holding, what each trade cost and what each sale made", async () => {
   const crash = MONDAY + 26 * HOUR;
-  const { exchange, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1));
+  const { exchange, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1), DAYS);
   exchange.slippage = 0.0004;
   const desk = open();
   await run(desk, exchange, 26 * 60);

@@ -2,8 +2,8 @@
  * The live trading desk. `tick` runs once a minute, all day, every day.
  *
  * Every minute it reads the account and checks the risk limits. The crypto pod decides on each new
- * hour, and the day-trading pod on each half hour of the US session. Orders go out only when a
- * decision is due or the risk manager steps in.
+ * hour, the day-trading pod on each half hour of the US session, and the night pod just before the
+ * close. Orders go out only when a decision is due or the risk manager steps in.
  */
 
 import type { Config } from "../config.ts";
@@ -11,6 +11,7 @@ import { type OrderPlan, planOrders } from "../core/book.ts";
 import { type Outlook, outlook, step, warmUp, weigh } from "../core/crypto.ts";
 import { choose, prepare, type Setup } from "../core/daytrade.ts";
 import type { Bar, Side } from "../core/intraday.ts";
+import { nightWeight } from "../core/night.ts";
 import { constrain } from "../core/risk.ts";
 import type { Leg } from "../core/trend.ts";
 import {
@@ -29,6 +30,11 @@ const SMALLEST = 0.005;
 /** A half-hour bar is usually ready within seconds. Look this often, this many milliseconds apart. */
 const LOOKS = 4;
 const PAUSE = 5000;
+/** Day trades end this long before the close, and then the night pod buys. */
+const EVENING = 5 * MINUTE;
+/** New York time from which the night pod sells, and the time of the first day trade. */
+const MORNING = "09:35";
+const FIRST = "10:00";
 
 interface CryptoState {
   day: string;
@@ -36,12 +42,19 @@ interface CryptoState {
   coins: Record<string, { legs: Leg[]; view: Outlook; weight: number }>;
 }
 
-type Pod = "crypto" | "day";
+type Pod = "crypto" | "day" | "night";
+type Owner = (symbol: string) => Pod;
 
 interface DayState {
   day: string;
   /** For each signal: the last half hour that was decided on, or "close", and the side to be on. */
   markets: Record<string, { setup: Setup; mark: string; side: Side }>;
+}
+
+interface NightState {
+  /** The session at the end of which it decided. */
+  day: string;
+  weight: number;
 }
 
 export interface Tools {
@@ -75,26 +88,28 @@ export class Desk {
       this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.clock(),
     ]);
     const ruling = this.#books.update(now, account, positions);
+    const held = new Map(positions.map((p) => [p.symbol, p.value]));
 
     await this.#books.guard(now, "benchmarks", () => this.#benchmarks(now));
     const due: Record<Pod, boolean> = {
       crypto: await this.#books.guard(now, "crypto", () => this.#crypto(now)),
       day: await this.#books.guard(now, "day", () => this.#day(now, clock)),
+      night: await this.#books.guard(now, "night", () => this.#night(now, clock, held)),
     };
     if (this.#paused) return;
 
     const { bands, limits, day } = this.#config;
-    const held = new Map(positions.map((p) => [p.symbol, p.value]));
-    // A day trade keeps its size until it ends. A new one gets the money that the coins leave idle.
-    const targets = constrain(this.#targets(held, account.equity), ruling.size, limits,
-      (symbol) => (this.#pod(symbol) === "crypto" ? 1 : held.has(symbol) ? 0 : 2),
-      (symbol) => (this.#pod(symbol) === "crypto" ? 1 : day.margin));
+    const pod = this.#owner(now, clock);
+    // A trade in a fund keeps its size until it ends. A new one gets the money that the coins leave idle.
+    const targets = constrain(this.#targets(now, clock, held, account.equity), ruling.size, limits,
+      (symbol) => (pod(symbol) === "crypto" ? 1 : held.has(symbol) ? 0 : 2),
+      (symbol) => (pod(symbol) === "day" ? day.margin : 1));
     const orders = planOrders(account.equity, held, targets, bands, limits.single)
-      .filter((o) => clock.open || this.#pod(o.symbol) === "crypto")
+      .filter((o) => clock.open || pod(o.symbol) === "crypto")
       // Getting out never waits for the next decision. That covers a limit that was just hit and
       // a sale that failed a minute ago.
-      .filter((o) => o.close || due[this.#pod(o.symbol)]);
-    await this.#execute(now, orders, account.equity, positions);
+      .filter((o) => o.close || due[pod(o.symbol)]);
+    await this.#execute(now, orders, account.equity, positions, pod);
   }
 
   // Crypto
@@ -154,7 +169,7 @@ export class Desk {
       this.#store.set("day", state);
     }
     const all = Object.values(state.markets);
-    if (now >= clock.closes - 5 * MINUTE) {
+    if (now >= clock.closes - EVENING) {
       if (all.every((m) => m.mark === "close")) return false;
       for (const market of all) Object.assign(market, { side: 0, mark: "close" });
       this.#store.set("day", state);
@@ -210,15 +225,42 @@ export class Desk {
     }
   }
 
-  // Orders
+  // Nights
 
-  #pod(symbol: string): Pod {
-    return this.#config.crypto.pairs.some((p) => plain(p) === symbol) ? "crypto" : "day";
+  async #night(now: number, clock: Clock, held: ReadonlyMap<string, number>): Promise<boolean> {
+    const { night: rules, day: { markets } } = this.#config;
+    const { day } = newYork(now);
+    const left = clock.closes - now;
+    // An order that arrives after the close would wait for the next morning.
+    if (!clock.open || left > EVENING || left < MINUTE || this.#store.get<NightState>("night")?.day === day) return false;
+    // Day trades may have borrowed, so they have to be out first.
+    if ([rules.fund, ...markets.flatMap((m) => [m.up, m.down])].some((fund) => held.has(fund))) return false;
+
+    const [history, quotes] = await Promise.all([
+      this.#alpaca.stockDaily([rules.signal], utcDay(now - 1.6 * rules.average * DAY), now), this.#alpaca.prices([rules.signal]),
+    ]);
+    const quote = quotes.get(rules.signal);
+    if (!quote || now - quote.at > STALE) throw new Error(`no fresh price for ${rules.signal}`);
+    const closes = history.get(rules.signal)!.filter((b) => b.day < day).map((b) => b.close);
+    if (closes.length < rules.average) throw new Error(`not enough price history to hold ${rules.fund} at night`);
+    this.#store.set("night", { day, weight: nightWeight(closes, quote.price, rules) });
+    return true;
   }
 
-  /** Target weights of both pods, keyed by symbol without a slash. */
-  #targets(held: ReadonlyMap<string, number>, equity: number): Map<string, number> {
-    const { crypto, day } = this.#config;
+  // Orders
+
+  /** The pod that a position belongs to. Both fund pods can own the fund that rises with the Nasdaq, but never at the same time. */
+  #owner(now: number, clock: Clock): Owner {
+    const { crypto, night } = this.#config;
+    const { day, time } = newYork(now);
+    const coins = new Set(crypto.pairs.map(plain));
+    const dark = !clock.open || time < FIRST || this.#store.get<NightState>("night")?.day === day;
+    return (symbol) => (coins.has(symbol) ? "crypto" : dark && symbol === night.fund ? "night" : "day");
+  }
+
+  /** Target weights of all pods, keyed by symbol without a slash. */
+  #targets(now: number, clock: Clock, held: ReadonlyMap<string, number>, equity: number): Map<string, number> {
+    const { crypto, day, night: { fund } } = this.#config;
     const targets = new Map<string, number>();
     const coins = this.#store.get<CryptoState>("crypto")?.coins ?? {};
     for (const pair of crypto.pairs) {
@@ -229,15 +271,21 @@ export class Desk {
       const market = session?.markets[signal];
       if (!market) continue;
       for (const [fund, side] of [[up, 1], [down, -1]] as const) {
-        const now = held.get(fund);
-        targets.set(fund, market.side !== side ? 0 : now ? now / equity : market.setup.weight);
+        const value = held.get(fund);
+        targets.set(fund, market.side !== side ? 0 : value ? value / equity : market.setup.weight);
       }
+    }
+    if (this.#owner(now, clock)(fund) === "night") {
+      const night = this.#store.get<NightState>("night");
+      const today = newYork(now);
+      const over = clock.open && today.time >= MORNING && night?.day !== today.day;
+      targets.set(fund, over ? 0 : (held.get(fund) ?? 0) / equity || (night?.weight ?? 0));
     }
     return targets;
   }
 
   async #execute(
-    now: number, orders: OrderPlan[], equity: number, positions: Position[],
+    now: number, orders: OrderPlan[], equity: number, positions: Position[], owner: Owner,
   ): Promise<void> {
     if (!orders.length) return;
     const name = (symbol: string) => this.#config.crypto.pairs.find((p) => plain(p) === symbol) ?? symbol;
@@ -257,11 +305,11 @@ export class Desk {
       let { cash, settled } = side === "buy" ? await this.#alpaca.account() : { cash: 0, settled: 0 };
       const sent: { order: Order; value: number }[] = [];
       for (const { symbol, close, value: wanted } of planned) {
-        const pod = this.#pod(symbol);
+        const pod = owner(symbol);
         // Coins need settled money of the desk's own. A day trade may borrow until the close, with
         // some room to spare, because Alpaca keeps a reserve for a price that moves.
-        const own = pod === "crypto" ? 0.99 * Math.min(cash, settled) : 0.96 * cash;
-        let value = side === "sell" ? wanted : Math.min(wanted, pod === "crypto" ? own : own / this.#config.day.margin);
+        const own = pod === "day" ? 0.96 * cash : 0.99 * (pod === "crypto" ? Math.min(cash, settled) : cash);
+        let value = side === "sell" ? wanted : Math.min(wanted, pod === "day" ? own / this.#config.day.margin : own);
         if (side === "buy" && value < equity * SMALLEST) continue;
         const id = `${this.#config.run}-${slot}-${symbol}-${side}`;
         try {
@@ -284,7 +332,7 @@ export class Desk {
       const filled = await settle(this.#alpaca, sent.map((s) => s.order), this.#wait);
       sent.forEach(({ order: { symbol }, value }, i) => {
         this.#books.trade(now, { ...filled[i]!, side }, screen.get(name(symbol))?.price, {
-          pod: this.#pod(symbol), symbol: name(symbol), weight: value / equity,
+          pod: owner(symbol), symbol: name(symbol), weight: value / equity,
           gain: side === "sell" ? positions.find((p) => p.symbol === symbol)?.gain ?? null : null,
         });
       });
@@ -334,7 +382,10 @@ export class Desk {
   state(now: number) {
     const crypto = this.#store.get<CryptoState>("crypto");
     const session = this.#store.get<DayState>("day");
+    const { signal, fund } = this.#config.night;
     const page = this.#books.page(now);
+    const holds = (symbol: string) => page.holdings.some((h) => h.symbol === symbol);
+    const traded = Object.values(session?.markets ?? {}).some((m) => m.side);
     return {
       ...page, paused: this.#paused,
       crypto: crypto && {
@@ -346,8 +397,10 @@ export class Desk {
       },
       day: this.#config.day.markets.map(({ signal, up, down }) => {
         const side = session?.markets[signal]?.side ?? 0;
-        return { signal, side, held: page.holdings.some((h) => h.symbol === (side === 1 ? up : down)) };
+        return { signal, side, held: holds(side === 1 ? up : down) };
       }),
+      /** Whether the last evening's look said to own the market at night, and whether it does right now. */
+      night: { signal, on: Boolean(this.#store.get<NightState>("night")?.weight), held: !traded && holds(fund) },
     };
   }
 }

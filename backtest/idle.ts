@@ -2,7 +2,7 @@
 
 import { config } from "../src/config.ts";
 import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
-import { mean, std } from "../src/core/stats.ts";
+import { type NightRules, nightWeight } from "../src/core/night.ts";
 import type { Leg } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
 import type { Session } from "./alpaca.ts";
@@ -12,12 +12,9 @@ import type { Series } from "./judge.ts";
 /** Trades happen this many minutes before the close and after the open. */
 const EDGE = 5;
 
-/**
- * Hold TQQQ from 15:55 to 09:35 while QQQ is above its average of this many days, or always for 0.
- * The return is written down for the morning of the sale.
- */
+/** The night rules by themselves, from 15:55 to 09:35. A return is written down for the morning of the sale. */
 export function nasdaqNights(
-  signal: readonly Session[], fund: readonly Session[], average: number, cost: (day: string) => number,
+  signal: readonly Session[], fund: readonly Session[], rules: Omit<NightRules, "signal" | "fund">, cost: (day: string) => number,
 ): Required<Series> {
   const held = new Map(fund.map((s) => [s.day, s]));
   const closes = signal.map((s) => s.close.at(-1)!);
@@ -26,10 +23,7 @@ export function nasdaqNights(
     const s = signal[d]!;
     const price = s.close[s.length - EDGE - 1]!;
     const [today, next] = [held.get(s.day)!, held.get(signal[d + 1]!.day)!];
-    const recent = [...closes.slice(d - 20, d), price];
-    const daily = std(recent.slice(1).map((c, i) => c / recent[i]! - 1));
-    const on = !average || price > (mean(closes.slice(d - average + 1, d)) * (average - 1) + price) / average;
-    const weight = on ? Math.min(1, 0.02 / 3 / daily) : 0;
+    const weight = nightWeight(closes.slice(0, d), price, rules);
     const move = next.close[EDGE]! / today.close[today.length - EDGE]!;
     out.days.push(next.day);
     out.returns.push(weight * (move * (1 - cost(next.day)) - 1 - cost(s.day)));

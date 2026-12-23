@@ -5,6 +5,7 @@ import type { DayMarket } from "../src/core/daytrade.ts";
 import { loadCalendar, loadMinutes, sessions } from "./alpaca.ts";
 import { type Hourly, loadHourly } from "./binance.ts";
 import { type DayResult, dayTrade, realFunds } from "./daytrade.ts";
+import { nasdaqNights } from "./idle.ts";
 import { type Pod, together } from "./pods.ts";
 import { costOf, halfSpreads } from "./spreads.ts";
 
@@ -37,12 +38,20 @@ export async function dayPods(calendar: ReadonlyMap<string, number>, margin = co
   return pods;
 }
 
+/** The nights as configured, at the spreads that were really quoted. */
+export async function nightPod(calendar: ReadonlyMap<string, number>, rules = config.night): Promise<Pod> {
+  const { signal, fund } = rules;
+  const [watched, held] = (await loadMinutes([signal, fund], END)).map((m) => sessions(m, calendar));
+  const cost = costOf(await halfSpreads([fund], END));
+  return { name: "night", night: true, turn: 1, ...nasdaqNights(watched!, held!, rules, (day) => cost(fund, day)) };
+}
+
 /** The desk with all its sources of profit, and each of them alone in the same account. */
-export async function simulateDesk(margin = config.day.margin) {
+export async function simulateDesk({ margin = config.day.margin, nights = true } = {}) {
   const { crypto } = config;
   const hourly: Hourly = await loadHourly(crypto.pairs.map((p) => p.replace("/USD", "")), "2018-01", END.slice(0, 7));
   const calendar = await loadCalendar(END);
-  const pods = await dayPods(calendar, margin);
+  const pods = [...await dayPods(calendar, margin), ...(nights ? [await nightPod(calendar)] : [])];
   const run = (shares: number[]) => together(hourly, pods, shares, calendar);
   const shares = [crypto.share, ...pods.map(() => 1)];
   return {

@@ -6,12 +6,14 @@
 import type { CryptoRules } from "./core/crypto.ts";
 import type { Bands } from "./core/book.ts";
 import type { DayMarket } from "./core/daytrade.ts";
+import type { NightRules } from "./core/night.ts";
 import type { Limits } from "./core/risk.ts";
 
 export interface Config {
   run: number;
   crypto: CryptoRules & { share: number; pairs: string[] };
   day: { noiseDays: number; margin: number; markets: DayMarket[] };
+  night: NightRules;
   limits: Limits;
   bands: Bands;
 }
@@ -39,6 +41,9 @@ export const config: Config = {
     margin: 0.75,
     markets: [{ signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.04 }],
   },
+
+  /** From five minutes before the close to five minutes after the next open, with idle money only. */
+  night: { signal: "QQQ", fund: "TQQQ", leverage: 3, average: 200, volatility: 0.02 },
 
   limits: {
     single: 0.7,
