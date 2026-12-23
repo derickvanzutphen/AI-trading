@@ -12,6 +12,7 @@ import {
 import { Books, type Holding, settle, utcDay } from "../live/books.ts";
 import type { Entry, Store } from "../live/store.ts";
 import { line, type Past, past, pct, table } from "./figures.ts";
+import { headlines } from "./headlines.ts";
 import type { Message, Model, ToolCall } from "./model.ts";
 import { BARS, PROMPT, TOOLS } from "./prompt.ts";
 import { settings } from "./settings.ts";
@@ -56,6 +57,7 @@ export interface Tools {
   alpaca: Alpaca;
   model: Model;
   paused: boolean;
+  headlines?: typeof headlines;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -66,6 +68,7 @@ export class Trader {
   readonly #alpaca: Alpaca;
   readonly #model: Model;
   readonly #paused: boolean;
+  readonly #headlines: typeof headlines;
   readonly #now: () => number;
   readonly #wait: (ms: number) => Promise<void>;
   #checking = false;
@@ -79,6 +82,7 @@ export class Trader {
     this.#alpaca = tools.alpaca;
     this.#model = tools.model;
     this.#paused = tools.paused;
+    this.#headlines = tools.headlines ?? headlines;
     this.#now = tools.now ?? Date.now;
     this.#wait = tools.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
   }
@@ -362,8 +366,8 @@ export class Trader {
   async #briefing({ began: now, clock }: Look): Promise<string> {
     const woken = this.#store.get<string[]>("woken") ?? [];
     this.#store.set("woken", []);
-    const [account, positions, busiest] = await Promise.all([
-      this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.busiest(),
+    const [account, positions, busiest, top] = await Promise.all([
+      this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.busiest(), this.#headlines(now),
     ]);
     const held = positions.map((p) => p.name);
     const known = [...new Set([...Object.keys(OVERVIEW), ...held])];
@@ -394,6 +398,7 @@ export class Trader {
         return view ? [`${line(s, view, pasts.get(s) ?? null)}${OVERVIEW[s] ? ` | ${OVERVIEW[s]}` : ""}`] : [];
       })),
       section("BIGGEST MOVES AMONG THE BUSIEST STOCKS AND FUNDS", moves.map((m) => line(m.symbol, m.view, null))),
+      section("TOP NEWS OF THE LAST 12 HOURS", top.map((h) => `${ago(now, h.at)}, ${h.source}: ${h.title}`)),
       section("HEADLINES ABOUT THE BUSIEST STOCKS SINCE YOUR LAST LOOK", articles.slice(0, 40).map((a) => headline(now, a))),
     ].join("\n\n");
   }
@@ -472,10 +477,12 @@ const stamp = (ms: number): string => {
   return `${day} ${time}`;
 };
 
-const headline = (now: number, a: Article): string => {
-  const minutes = Math.round((now - a.at) / MINUTE);
-  return `${minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} hours`} ago, ${a.symbols.slice(0, 6).join(" ")}: ${a.headline}`;
+const ago = (now: number, at: number): string => {
+  const minutes = Math.round((now - at) / MINUTE);
+  return `${minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} hours`} ago`;
 };
+
+const headline = (now: number, a: Article): string => `${ago(now, a.at)}, ${a.symbols.slice(0, 6).join(" ")}: ${a.headline}`;
 
 /** One line without links, amounts of money or large numbers, because market prices can't be republished. */
 function publish(words: unknown, longest: number): string {
