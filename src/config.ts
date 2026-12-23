@@ -11,7 +11,7 @@ import type { Limits } from "./core/risk.ts";
 export interface Config {
   run: number;
   crypto: CryptoRules & { share: number; pairs: string[] };
-  day: { noiseDays: number; markets: DayMarket[] };
+  day: { noiseDays: number; margin: number; markets: DayMarket[] };
   limits: Limits;
   bands: Bands;
 }
@@ -34,12 +34,15 @@ export const config: Config = {
   day: {
     /** Sessions that tell what a normal move is. */
     noiseDays: 14,
+    /** What Alpaca wants to see for each dollar of a fund that moves three times as much. The rest is
+     *  borrowed until the close, which costs nothing. */
+    margin: 0.75,
     markets: [{ signal: "QQQ", up: "TQQQ", down: "SQQQ", leverage: 3, volatility: 0.04 }],
   },
 
   limits: {
     single: 0.7,
-    /** No borrowing: positions never add up to more than the account. */
+    /** The share of the desk's own money that may be in use. Nothing is borrowed overnight. */
     gross: 1,
     dailyLoss: 0.08,
     stop: 0.5,

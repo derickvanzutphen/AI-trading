@@ -21,7 +21,7 @@ import {
   type Series, SPLIT, tally,
 } from "./judge.ts";
 import { type CoinMinutes, loadCoin } from "./minutes.ts";
-import { type Pod, size, together, volatility } from "./pods.ts";
+import { size, together, volatility } from "./pods.ts";
 import { isCompany } from "./stocks.ts";
 
 const MINUTE = 60_000;
@@ -35,7 +35,8 @@ const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
 /** The first day of the desk's backtest, in minutes since the start of the crypto prices. */
 const FROM = 365 * 1440;
 
-const { desk } = await simulateDesk();
+/** The desk as it was when the study was planned, before it could borrow. */
+const { desk } = await simulateDesk(1);
 compareWith(desk);
 describe("The desk today", desk);
 console.log();
@@ -306,18 +307,10 @@ if (only.has(16)) {
 }
 
 const hourly = await loadHourly(COINS, "2018-01", END.slice(0, 7));
-/** The day trades of the desk as a pod of their own, from its simulation. */
-const trades: Pod[] = [];
 if (only.has(17)) {
-  trades.push(...await dayPods(calendar));
-  const cap = limits.single;
   const share = config.crypto.share;
-  const lent = trades.map((p): Pod => {
-    // One position stays under its limit, and a dollar of it ties up 75 cents.
-    const fits = p.exposure!.map((x) => (x > cap ? cap / x : 1));
-    return { ...p, returns: p.returns.map((r, i) => r * fits[i]!), exposure: p.exposure!.map((x, i) => x * fits[i]! * 0.75) };
-  });
-  const [before, after] = [trades, lent].map((p) => together(hourly, p, [share, ...p.map(() => 1)], calendar));
+  const [own, lent] = [await dayPods(calendar, 1), await dayPods(calendar, 0.75)];
+  const [before, after] = [own, lent].map((p) => together(hourly, p, [share, ...p.map(() => 1)], calendar));
   describe("17 the desk without borrowing", before!);
   tally.versions = 0;
   describe("17 the desk with it", after!);
@@ -327,7 +320,7 @@ if (only.has(17)) {
 const joined = rows.filter((r) => r.passed && pods.has(r.idea));
 console.log("passed:", rows.filter((r) => r.passed).map((r) => `${r.idea} ${r.name}`).join(", ") || "nothing");
 if (joined.length) {
-  const all = [...await dayPods(calendar), ...joined.map((r) => pods.get(r.idea)!)];
+  const all = [...await dayPods(calendar, 1), ...joined.map((r) => pods.get(r.idea)!)];
   const { shares, result } = size(hourly, all, volatility(desk, 365), calendar);
   describe("The desk before", desk);
   describe(`With ${joined.map((r) => r.name).join(", ")}`, result, `shares ${shares.map((s) => s.toFixed(2)).join(" ")}`);

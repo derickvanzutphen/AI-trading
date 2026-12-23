@@ -27,6 +27,18 @@ export interface Day {
   benchmarks: Record<string, number> | null;
 }
 
+/** One page of the AI trader's diary. */
+export interface Entry {
+  at: number;
+  /** Who acted: the model in a look, or the minute check at a stop, a goal or a risk limit. */
+  by: "model" | "stop" | "goal" | "limit";
+  comment: string;
+  /** Sizes are shares of the account, below zero for a bet on a fall. */
+  trades: { symbol: string; from: number; to: number; gain: number | null; why: string }[];
+  /** Dollars paid for the model. */
+  cost: number;
+}
+
 /** The part of Cloudflare's SQLite interface that is used here. Tests put Node's SQLite behind it. */
 export interface Sql {
   exec(query: string, ...values: (string | number | null)[]): {
@@ -49,6 +61,7 @@ export class Store {
         side TEXT NOT NULL, weight REAL NOT NULL, status TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY, at INTEGER NOT NULL, level TEXT NOT NULL, text TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS diary (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     `);
     // The desk opened with a smaller table of trades.
     const columns = sql.exec("SELECT name FROM pragma_table_info('trades')").toArray();
@@ -120,6 +133,16 @@ export class Store {
   events(limit: number): Event[] {
     return this.#sql.exec("SELECT at, level, text FROM events ORDER BY id DESC LIMIT ?", limit)
       .toArray() as unknown as Event[];
+  }
+
+  addEntry(entry: Entry): void {
+    this.#sql.exec("INSERT INTO diary (entry) VALUES (?)", JSON.stringify(entry));
+  }
+
+  /** Latest first. */
+  diary(limit: number): Entry[] {
+    return this.#sql.exec("SELECT entry FROM diary ORDER BY id DESC LIMIT ?", limit).toArray()
+      .map((r) => JSON.parse(r["entry"] as string) as Entry);
   }
 
   /** Minute-level history is only needed for the last month's chart. */

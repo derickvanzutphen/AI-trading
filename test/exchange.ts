@@ -1,4 +1,4 @@
-/** A pretend Alpaca with its own clock, prices and account, reached through a fake `fetch`. */
+/** A pretend Alpaca with its own clock, prices, news and account, reached through a fake `fetch`. */
 
 import { DatabaseSync } from "node:sqlite";
 import { newYork, newYorkTime } from "../src/live/alpaca.ts";
@@ -6,12 +6,26 @@ import type { Sql } from "../src/live/store.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const LENGTHS: Record<string, number> = {
+  "5Min": HOUR / 12, "15Min": HOUR / 4, "30Min": HOUR / 2, "1Hour": HOUR, "1Day": DAY, "1Week": 7 * DAY,
+};
+const COIN = /USD$/;
 
 export class Exchange {
   now: number;
   cash = 100_000;
   readonly units = new Map<string, number>();
   readonly orders: { id: string; symbol: string; side: string; value: number }[] = [];
+  /** Every request so far. */
+  readonly requests: string[] = [];
+  readonly articles: { at: number; symbols: string[]; headline: string; content: string }[] = [];
+  /** The stocks with the most trades today. */
+  active: string[] = [];
+  /** What is special about a stock. Everything else can be traded, sold short and split into parts. */
+  readonly assets = new Map<string, { tradable?: boolean; easy_to_borrow?: boolean; fractionable?: boolean }>();
+  /** Distance between bid and ask, and shares traded a day, by symbol. */
+  readonly spreads = new Map<string, number>();
+  readonly volumes = new Map<string, number>();
   /** Set to make every order fail, or every order in one symbol. */
   refuse: boolean | string = false;
   /** How long after its end a half-hour bar comes out, by symbol, in milliseconds. */
@@ -53,6 +67,7 @@ export class Exchange {
 
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
+    this.requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
     const { status, body } = this.#answer(url, init?.method ?? "GET", init?.body as string);
     return new Response(JSON.stringify(body), { status });
   };
@@ -65,8 +80,11 @@ export class Exchange {
       return ok({ equity: `${this.equity}`, cash: `${this.cash}`, non_marginable_buying_power: `${this.settled}` });
     }
     if (path === "/v2/clock") {
-      const closes = newYorkTime(newYork(this.now).day, "16:00");
-      return ok({ is_open: this.open, next_close: new Date(closes).toISOString() });
+      let day = Date.parse(`${newYork(this.now).day}T12:00Z`);
+      const at = (time: string) => newYorkTime(new Date(day).toISOString().slice(0, 10), time);
+      const closes = at("16:00");
+      while (new Date(day).getUTCDay() % 6 === 0 || at("09:30") <= this.now) day += DAY;
+      return ok({ is_open: this.open, next_open: new Date(at("09:30")).toISOString(), next_close: new Date(closes).toISOString() });
     }
     if (path === "/v2/calendar") {
       const days = [];
@@ -79,15 +97,22 @@ export class Exchange {
     if (path === "/v2/positions") {
       return ok([...this.units].map(([symbol, u]) => {
         const value = u * this.#price(symbol, this.now);
-        const gain = value / this.#paid.get(symbol)! - 1;
-        return { symbol, market_value: `${value}`, unrealized_plpc: `${gain}` };
+        const paid = this.#paid.get(symbol)!;
+        return {
+          symbol, asset_class: COIN.test(symbol) ? "crypto" : "us_equity",
+          market_value: `${value}`, cost_basis: `${paid}`, unrealized_pl: `${value - paid}`,
+        };
       }));
     }
     if (path.startsWith("/v2/positions/") && method === "DELETE") {
       const symbol = path.split("/").at(-1)!;
       const units = this.units.get(symbol);
       if (!units) return { status: 404, body: {} };
-      return this.#fill(symbol, "sell", units * this.#price(symbol, this.now));
+      return this.#fill(symbol, units > 0 ? "sell" : "buy", Math.abs(units) * this.#price(symbol, this.now), "all");
+    }
+    if (path.startsWith("/v2/assets/")) {
+      const symbol = decodeURIComponent(path.split("/").at(-1)!).replace("/", "");
+      return ok({ name: `${symbol} Inc.`, tradable: true, shortable: true, easy_to_borrow: true, fractionable: true, ...this.assets.get(symbol) });
     }
     if (path === "/v2/orders" && method === "GET") {
       return ok(this.orders.map((o) => this.#order(o.id, o.symbol, o.side)));
@@ -96,8 +121,20 @@ export class Exchange {
       const o = JSON.parse(body) as Record<string, string>;
       if (this.#seen.has(o["client_order_id"]!)) return { status: 422, body: { message: "duplicate" } };
       this.#seen.add(o["client_order_id"]!);
-      return this.#fill(o["symbol"]!.replace("/", ""), o["side"]!, Number(o["notional"]));
+      const symbol = o["symbol"]!.replace("/", "");
+      return this.#fill(symbol, o["side"]!, Number(o["notional"] ?? Number(o["qty"]) * this.#price(symbol, this.now)), "qty" in o ? "shares" : "dollars");
     }
+    if (path.endsWith("/snapshots")) {
+      const all = Object.fromEntries(ask("symbols").split(",").map((s) => [s, this.#snapshot(s.replace("/", ""))]));
+      return ok(path.includes("crypto") ? { snapshots: all } : all);
+    }
+    if (path === "/v1beta1/news") {
+      const wanted = url.searchParams.get("symbols")?.split(",");
+      return ok({ news: this.articles.filter((a) => a.at >= Date.parse(ask("start")) && a.at <= this.now && (!wanted || a.symbols.some((s) => wanted.includes(s))))
+        .sort((a, b) => b.at - a.at).slice(0, Number(ask("limit")))
+        .map(({ at, ...a }) => ({ ...a, created_at: new Date(at).toISOString(), summary: "" })) });
+    }
+    if (path.endsWith("/most-actives")) return ok({ most_actives: this.active.map((symbol) => ({ symbol })) });
     if (path.endsWith("/latest/quotes")) {
       return ok({ quotes: Object.fromEntries(ask("symbols").split(",").map((s) => {
         const p = this.#price(s.replace("/", ""), this.now);
@@ -112,31 +149,55 @@ export class Exchange {
       // A date stands for the whole day.
       const until = url.searchParams.get("end");
       const end = Math.min(this.now, until ? Date.parse(until) + (until.length === 10 ? DAY - 1 : 0) : this.now);
+      const latest = url.searchParams.get("sort") === "desc";
       return ok({
         next_page_token: null,
-        bars: Object.fromEntries(ask("symbols").split(",").map((s) =>
-          [s, this.#bars(s.replace("/", ""), Date.parse(ask("start")), end, ask("timeframe"))])),
+        bars: Object.fromEntries(ask("symbols").split(",").map((s) => {
+          const bars = this.#bars(s.replace("/", ""), Date.parse(ask("start")), end, ask("timeframe"));
+          return [s, latest ? bars.reverse().slice(0, Number(ask("limit"))) : bars];
+        })),
       });
     }
     throw new Error(`the pretend exchange has no ${method} ${path}`);
   }
 
+  #snapshot(symbol: string) {
+    const [p, half] = [this.#price(symbol, this.now), (this.spreads.get(symbol) ?? 0.0002) / 2];
+    const t = new Date(this.now).toISOString();
+    const bar = (at: number) => {
+      const c = this.#price(symbol, at);
+      return { t: new Date(at).toISOString().slice(0, 10), o: c, h: c, l: c, c, vw: c, v: this.volumes.get(symbol) ?? 50e6 };
+    };
+    const midnight = Math.floor(this.now / DAY) * DAY;
+    return {
+      latestTrade: { p, t }, latestQuote: { bp: p * (1 - half), ap: p * (1 + half), t },
+      dailyBar: bar(this.now), prevDailyBar: bar(midnight - 1),
+    };
+  }
+
   #bars(symbol: string, start: number, end: number, timeframe: string) {
-    const length = timeframe === "1Day" ? DAY : HOUR / 2;
+    const length = LENGTHS[timeframe]!;
     const late = timeframe === "1Day" ? -DAY : this.late.get(symbol) ?? -DAY;
     const out = [];
     for (let t = Math.ceil(start / length) * length; t < end && t + length + late <= this.now; t += length) {
       const c = this.#price(symbol, Math.min(t + length, this.now));
-      out.push({ t: new Date(t).toISOString(), o: this.#price(symbol, t), c, vw: c, v: 1000 });
+      const o = this.#price(symbol, t);
+      out.push({ t: new Date(t).toISOString(), o, h: Math.max(o, c), l: Math.min(o, c), c, vw: c, v: 1000 });
     }
     return out;
   }
 
-  #fill(symbol: string, side: string, value: number) {
+  #fill(symbol: string, side: string, value: number, unit: "dollars" | "shares" | "all" = "dollars") {
     if (this.refuse === true || this.refuse === symbol) return { status: 403, body: { message: "insufficient balance" } };
-    const coin = /USD$/.test(symbol);
-    if (side === "buy" && value > (coin ? this.settled : this.cash)) {
+    const coin = COIN.test(symbol);
+    const had = this.units.get(symbol) ?? 0;
+    // A fund that moves three times as much needs 75 cents for each dollar.
+    if (side === "buy" && had >= 0 && value > (coin ? this.settled : this.cash / 0.75)) {
       return { status: 403, body: { message: "insufficient buying power" } };
+    }
+    const after = had + (side === "buy" ? value : -value) / this.#price(symbol, this.now);
+    if (after < -1e-6 && (coin || unit === "dollars" || had > 0 || Math.abs(after - Math.round(after)) > 1e-6)) {
+      return { status: 403, body: { message: "only whole shares can be sold short" } };
     }
     if (side === "sell" && !coin) {
       // The next weekday. The pretend market has no holidays.
@@ -145,15 +206,15 @@ export class Exchange {
       this.#pending.push({ until: next.toISOString().slice(0, 10), value });
     }
     const price = this.#price(symbol, this.now) * (1 + (side === "buy" ? this.slippage : -this.slippage));
-    const had = this.units.get(symbol) ?? 0;
-    const units = had + (side === "buy" ? value : -value) / price;
+    const change = side === "buy" ? value : -value;
+    const units = unit === "all" ? 0 : had + change / price;
     const paid = this.#paid.get(symbol) ?? 0;
-    if (units * price < 1e-6) {
+    if (Math.abs(units * price) < 1e-6) {
       this.units.delete(symbol);
       this.#paid.delete(symbol);
     } else {
       this.units.set(symbol, units);
-      this.#paid.set(symbol, side === "buy" ? paid + value : (paid * units) / had);
+      this.#paid.set(symbol, had * change >= 0 ? paid + change : (paid * units) / had);
     }
     this.cash += side === "buy" ? -value : value;
     const id = `order-${this.orders.length}`;

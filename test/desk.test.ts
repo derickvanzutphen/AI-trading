@@ -148,7 +148,7 @@ test("looks again for a bar that is late, and trades the other market meanwhile"
   assert.ok(store.events(50).some((e) => /bar for IWM isn't out yet/.test(e.text)));
 });
 
-test("coins get the money first, a day trade gets what is idle, and nothing is ever borrowed", async () => {
+test("coins get the money first, a day trade borrows a little on what is idle, and pays it back by the close", async () => {
   const rising = drift(0.01);
   const { exchange, store, open } = setUp((s, at) => s.endsWith("USD") ? rising(s, at) : session(NASDAQ_UP)(s, at),
     { ...config, crypto: { ...config.crypto, share: 0.6 } });
@@ -156,12 +156,14 @@ test("coins get the money first, a day trade gets what is idle, and nothing is e
   let most = 0;
   for (let i = 0; i < 24 * 60; i++) {
     await run(desk, exchange, 1);
-    assert.ok(exchange.cash >= 0);
-    most = Math.max(most, (exchange.units.get("TQQQ") ?? 0) > 0 ? 1 - exchange.cash / exchange.equity : 0);
+    const trading = exchange.units.has("TQQQ");
+    assert.ok(trading || exchange.cash >= 0, "nothing is borrowed without a day trade");
+    most = Math.max(most, trading ? 1 - exchange.cash / exchange.equity : 0);
   }
+  assert.ok(!exchange.units.has("TQQQ"));
   const coins = exchange.orders.filter((o) => o.symbol.endsWith("USD"));
   assert.ok(coins.every((o) => o.side === "buy"), "no coin was sold to pay for a day trade");
-  assert.ok(most > 0.9, "the day trade used the idle money");
+  assert.ok(most > 1.05 && most < 1.2, "the day trade used the idle money and a third more");
   assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 0);
 });
 

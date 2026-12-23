@@ -11,11 +11,12 @@ import { type OrderPlan, planOrders } from "../core/book.ts";
 import { type Outlook, outlook, step, warmUp, weigh } from "../core/crypto.ts";
 import { choose, prepare, type Setup } from "../core/daytrade.ts";
 import type { Bar, Side } from "../core/intraday.ts";
-import { assess, constrain, opening, type RiskState, type Ruling } from "../core/risk.ts";
+import { constrain } from "../core/risk.ts";
 import type { Leg } from "../core/trend.ts";
 import {
   type Alpaca, AlpacaError, type Clock, newYork, type Order, plain, type Position, type Quote,
 } from "./alpaca.ts";
+import { Books, settle, utcDay } from "./books.ts";
 import type { Store } from "./store.ts";
 
 const MINUTE = 60_000;
@@ -25,8 +26,6 @@ const DAY = 24 * HOUR;
 const STALE = 10 * MINUTE;
 /** Skip a purchase that the remaining cash has cut to less than this share of the account. */
 const SMALLEST = 0.005;
-/** Alpaca's fee for a market order on a coin. Stocks and funds are free of commission. */
-const COIN_FEE = 0.0025;
 /** A half-hour bar is usually ready within seconds. Look this often, this many milliseconds apart. */
 const LOOKS = 4;
 const PAUSE = 5000;
@@ -38,16 +37,6 @@ interface CryptoState {
 }
 
 type Pod = "crypto" | "day";
-
-/** One line of the holdings on the website. */
-interface Holding {
-  symbol: string;
-  /** Share of the account. */
-  weight: number;
-  /** Profit or loss since it was bought. */
-  gain: number;
-  since: number;
-}
 
 interface DayState {
   day: string;
@@ -66,6 +55,7 @@ export interface Tools {
 
 export class Desk {
   readonly #store: Store;
+  readonly #books: Books;
   readonly #alpaca: Alpaca;
   readonly #config: Config;
   readonly #paused: boolean;
@@ -73,6 +63,7 @@ export class Desk {
 
   constructor(tools: Tools) {
     this.#store = tools.store;
+    this.#books = new Books(tools.store, tools.config.limits, tools.config.run);
     this.#alpaca = tools.alpaca;
     this.#config = tools.config;
     this.#paused = tools.paused;
@@ -83,65 +74,27 @@ export class Desk {
     const [account, positions, clock] = await Promise.all([
       this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.clock(),
     ]);
-    const day = utcDay(now);
-    const ruling = assess(this.#riskState(day, account.equity), day, account.equity, this.#config.limits);
-    for (const event of ruling.events) {
-      this.#store.log(now, ruling.state.stopped ? "critical" : "warning", event);
-    }
-    this.#store.set("ruling", ruling);
-    this.#store.addEquity(now, account.equity);
-    this.#store.setDay(day, account.equity);
-    this.#store.set("heartbeat", now);
-    const before = this.#store.get<Holding[]>("holdings") ?? [];
-    this.#store.set("holdings", positions.map(({ symbol, value, gain }): Holding => ({
-      symbol, weight: value / account.equity, gain,
-      since: before.find((h) => h.symbol === symbol)?.since ?? now,
-    })));
+    const ruling = this.#books.update(now, account, positions);
 
-    await this.#guard(now, "benchmarks", () => this.#benchmarks(now));
+    await this.#books.guard(now, "benchmarks", () => this.#benchmarks(now));
     const due: Record<Pod, boolean> = {
-      crypto: await this.#guard(now, "crypto", () => this.#crypto(now)),
-      day: await this.#guard(now, "day", () => this.#day(now, clock)),
+      crypto: await this.#books.guard(now, "crypto", () => this.#crypto(now)),
+      day: await this.#books.guard(now, "day", () => this.#day(now, clock)),
     };
     if (this.#paused) return;
 
-    const { bands, limits } = this.#config;
+    const { bands, limits, day } = this.#config;
     const held = new Map(positions.map((p) => [p.symbol, p.value]));
     // A day trade keeps its size until it ends. A new one gets the money that the coins leave idle.
     const targets = constrain(this.#targets(held, account.equity), ruling.size, limits,
-      (symbol) => (this.#pod(symbol) === "crypto" ? 1 : held.has(symbol) ? 0 : 2));
+      (symbol) => (this.#pod(symbol) === "crypto" ? 1 : held.has(symbol) ? 0 : 2),
+      (symbol) => (this.#pod(symbol) === "crypto" ? 1 : day.margin));
     const orders = planOrders(account.equity, held, targets, bands, limits.single)
       .filter((o) => clock.open || this.#pod(o.symbol) === "crypto")
       // Getting out never waits for the next decision. That covers a limit that was just hit and
       // a sale that failed a minute ago.
       .filter((o) => o.close || due[this.#pod(o.symbol)]);
     await this.#execute(now, orders, account.equity, positions);
-  }
-
-  #riskState(day: string, equity: number): RiskState {
-    if (this.#store.get<number>("run") !== this.#config.run) {
-      this.#store.set("run", this.#config.run);
-      this.#store.set("start", { day, equity });
-      return opening(day, equity);
-    }
-    return this.#store.get<Ruling>("ruling")?.state ?? opening(day, equity);
-  }
-
-  /** One pod's trouble must not stop the risk checks or the other pod. */
-  async #guard(now: number, name: string, work: () => Promise<boolean>): Promise<boolean> {
-    try {
-      const done = await work();
-      this.#store.set(`trouble:${name}`, null);
-      return done;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      // The same problem every minute is one event, not sixty.
-      if (this.#store.get(`trouble:${name}`) !== message) {
-        this.#store.log(now, "warning", `${name}: ${message}`);
-        this.#store.set(`trouble:${name}`, message);
-      }
-      return false;
-    }
   }
 
   // Crypto
@@ -291,7 +244,7 @@ export class Desk {
     // Prices just before the orders go out, to measure afterwards what each trade really cost.
     // Measuring must never hold up an order.
     let screen = new Map<string, Quote>();
-    await this.#guard(now, "prices", async () => {
+    await this.#books.guard(now, "prices", async () => {
       screen = await this.#alpaca.prices(orders.map((o) => name(o.symbol)));
       return true;
     });
@@ -305,9 +258,9 @@ export class Desk {
       const sent: { order: Order; value: number }[] = [];
       for (const { symbol, close, value: wanted } of planned) {
         const pod = this.#pod(symbol);
-        // Never spend more than the cash, although Alpaca would lend it. Coins need settled money.
+        // Coins need settled money of the desk's own. A day trade may borrow until the close.
         const value = side === "sell" ? wanted
-          : Math.min(wanted, 0.99 * (pod === "crypto" ? Math.min(cash, settled) : cash));
+          : Math.min(wanted, 0.99 * (pod === "crypto" ? Math.min(cash, settled) : cash / this.#config.day.margin));
         if (side === "buy" && value < equity * SMALLEST) continue;
         try {
           const order = close ? await this.#alpaca.close(symbol)
@@ -324,29 +277,14 @@ export class Desk {
           this.#store.log(now, "warning", `Order to ${side} ${symbol} was refused. ${error.message}`);
         }
       }
-      const filled = await this.#settle(sent.map((s) => s.order));
+      const filled = await settle(this.#alpaca, sent.map((s) => s.order), this.#wait);
       sent.forEach(({ order: { symbol }, value }, i) => {
-        const { id, status, filledPrice } = filled[i]!;
-        const pod = this.#pod(symbol);
-        const seen = screen.get(name(symbol))?.price;
-        const slip = seen && filledPrice ? (side === "buy" ? 1 : -1) * (filledPrice / seen - 1) : null;
-        this.#store.addTrade(id, {
-          at: now, pod, symbol: name(symbol), side, weight: value / equity, status,
+        this.#books.trade(now, { ...filled[i]!, side }, screen.get(name(symbol))?.price, {
+          pod: this.#pod(symbol), symbol: name(symbol), weight: value / equity,
           gain: side === "sell" ? positions.find((p) => p.symbol === symbol)?.gain ?? null : null,
-          cost: slip === null ? null : slip + (pod === "crypto" ? COIN_FEE : 0),
         });
       });
     }
-  }
-
-  /** Wait a few seconds for the fills, and return the orders as they stand then. */
-  async #settle(orders: Order[]): Promise<Order[]> {
-    for (let i = 0; i < 5 && orders.some((o) => !FINAL.has(o.status)); i++) {
-      await this.#wait(1000);
-      const latest = await this.#alpaca.orders();
-      orders = orders.map((o) => latest.get(o.id) ?? o);
-    }
-    return orders;
   }
 
   // Benchmarks
@@ -375,21 +313,13 @@ export class Desk {
     return false;
   }
 
-  /** Everything the website shows. No prices, because Alpaca's data can't be republished. */
+  /** Everything the website shows. */
   state(now: number) {
-    const store = this.#store;
-    const crypto = store.get<CryptoState>("crypto");
-    const session = store.get<DayState>("day");
-    const { state: risk, ...ruling } = store.get<Ruling>("ruling") ?? { state: null };
-    const minutes = store.equitySince(now - DAY);
-    const holdings = (store.get<Holding[]>("holdings") ?? []).sort((a, b) => b.weight - a.weight);
+    const crypto = this.#store.get<CryptoState>("crypto");
+    const session = this.#store.get<DayState>("day");
+    const page = this.#books.page(now);
     return {
-      now, heartbeat: store.get<number>("heartbeat"), paused: this.#paused,
-      start: store.get<{ day: string; equity: number }>("start"),
-      equity: minutes.at(-1)?.value ?? null,
-      risk: risk && { ...ruling, benched: risk.benched !== null, stopped: risk.stopped },
-      limits: this.#config.limits,
-      holdings,
+      ...page, paused: this.#paused,
       crypto: crypto && {
         hour: crypto.hour * HOUR, lookbacks: this.#config.crypto.lookbacks,
         coins: Object.entries(crypto.coins).map(([pair, c]) => ({
@@ -399,15 +329,10 @@ export class Desk {
       },
       day: this.#config.day.markets.map(({ signal, up, down }) => {
         const side = session?.markets[signal]?.side ?? 0;
-        return { signal, side, held: holdings.some((h) => h.symbol === (side === 1 ? up : down)) };
+        return { signal, side, held: page.holdings.some((h) => h.symbol === (side === 1 ? up : down)) };
       }),
-      days: store.days(),
-      today: minutes.filter((_, i) => i % 5 === 0 || i === minutes.length - 1),
-      trades: store.trades(50), totals: store.tradeTotals(), events: store.events(30),
     };
   }
 }
 
 const BENCHMARKS = ["SPY", "QQQ", "DBMF", "KMLM"];
-const FINAL = new Set(["filled", "canceled", "expired", "rejected"]);
-const utcDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);

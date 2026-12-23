@@ -20,21 +20,29 @@ async function dayPod(market: DayMarket, calendar: ReadonlyMap<string, number>):
   });
 }
 
-/** The day trades as configured, one pod for each market. */
-export async function dayPods(calendar: ReadonlyMap<string, number>): Promise<Pod[]> {
+/**
+ * The day trades as configured, one pod for each market. A dollar of a day trade ties up less than a
+ * dollar of the desk's own money, and it is the money tied up that counts as exposure.
+ */
+export async function dayPods(calendar: ReadonlyMap<string, number>, margin = config.day.margin): Promise<Pod[]> {
   const pods: Pod[] = [];
   for (const market of config.day.markets) {
-    pods.push({ name: market.signal, intraday: true, ...await dayPod(market, calendar) });
+    const { days, returns, exposure } = await dayPod(market, calendar);
+    const cut = exposure.map((x) => (x > config.limits.single ? config.limits.single / x : 1));
+    pods.push({
+      name: market.signal, intraday: true, days,
+      returns: returns.map((r, i) => r * cut[i]!), exposure: exposure.map((x, i) => x * cut[i]! * margin),
+    });
   }
   return pods;
 }
 
 /** The desk with all its sources of profit, and each of them alone in the same account. */
-export async function simulateDesk() {
+export async function simulateDesk(margin = config.day.margin) {
   const { crypto } = config;
   const hourly: Hourly = await loadHourly(crypto.pairs.map((p) => p.replace("/USD", "")), "2018-01", END.slice(0, 7));
   const calendar = await loadCalendar(END);
-  const pods = await dayPods(calendar);
+  const pods = await dayPods(calendar, margin);
   const run = (shares: number[]) => together(hourly, pods, shares, calendar);
   const shares = [crypto.share, ...pods.map(() => 1)];
   return {

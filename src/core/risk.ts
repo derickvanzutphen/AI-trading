@@ -4,7 +4,7 @@
  */
 
 export interface Limits {
-  /** Largest share of the account in one position, and in all positions together. */
+  /** Largest share of the account in one position, and the most that all positions together may tie up. */
   single: number;
   gross: number;
   /** Go to cash for the rest of the day after losing this much since its start. */
@@ -75,18 +75,19 @@ const percent = (x: number): string => `${Math.abs(100 * x).toFixed(1)}%`;
 
 /**
  * Apply the size multiplier and the position limits to a set of target weights. Room is handed out
- * by `turn`, lowest first, so a later symbol can never force an earlier one out.
+ * by `turn`, lowest first, so a later symbol can never force an earlier one out. `margin` is how much
+ * of its size a position ties up.
  */
 export function constrain(
   targets: ReadonlyMap<string, number>, size: number, limits: Limits,
-  turn: (symbol: string) => number = () => 0,
+  turn: (symbol: string) => number = () => 0, margin: (symbol: string) => number = () => 1,
 ): Map<string, number> {
   const out = new Map<string, number>();
   let room = limits.gross * size;
   for (const now of [...new Set([...targets.keys()].map(turn))].sort()) {
     const group = [...targets].filter(([s]) => turn(s) === now)
       .map(([s, w]) => [s, Math.min(limits.single, Math.max(0, w)) * size] as const);
-    const wanted = group.reduce((sum, [, w]) => sum + w, 0);
+    const wanted = group.reduce((sum, [s, w]) => sum + w * margin(s), 0);
     const scale = wanted > room ? room / wanted : 1;
     for (const [s, w] of group) out.set(s, w * scale);
     room -= wanted * scale;

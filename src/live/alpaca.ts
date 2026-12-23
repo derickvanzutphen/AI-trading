@@ -15,20 +15,46 @@ export interface Account {
 
 export interface Clock {
   open: boolean;
-  /** Next close, in milliseconds. */
+  /** Next open and next close, in milliseconds. */
+  opens: number;
   closes: number;
 }
 
 export interface Position {
   /** Written without a slash. */
   symbol: string;
-  /** Market value in dollars. */
+  /** Written as in market data, such as BTC/USD. */
+  name: string;
+  /** Market value in dollars. Below zero for a bet on a fall. */
   value: number;
   /** Profit or loss since it was bought, as a share of what it cost. */
   gain: number;
 }
 
 export interface Quote { price: number; at: number }
+
+/** What a trader sees at a glance. */
+export interface View extends Quote {
+  /** The last close before today. */
+  before: number;
+  /** Distance between the best bid and the best ask, as a share of the price. */
+  spread: number;
+  /** Dollars traded on the busier one of the last two days, across the whole market. */
+  dollars: number;
+}
+
+export interface Candle { at: number; open: number; high: number; low: number; close: number; volume: number }
+
+export interface Article { at: number; symbols: string[]; headline: string; text: string }
+
+export interface Asset {
+  name: string;
+  tradable: boolean;
+  /** Whether it can be sold short without a fee. */
+  shortable: boolean;
+  /** Whether a part of a share can be bought. */
+  divisible: boolean;
+}
 
 export interface Order {
   id: string;
@@ -42,9 +68,18 @@ export interface Order {
 interface RawBar {
   t: string;
   o: number;
+  h: number;
+  l: number;
   c: number;
   vw: number;
   v: number;
+}
+
+interface Snapshot {
+  latestTrade?: { t: string; p: number };
+  latestQuote?: { t: string; bp: number; ap: number };
+  dailyBar?: RawBar;
+  prevDailyBar?: RawBar;
 }
 
 export class AlpacaError extends Error {
@@ -57,7 +92,7 @@ export class AlpacaError extends Error {
 
 /** Alpaca writes pairs as BTC/USD in market data and as BTCUSD in positions. */
 export const plain = (symbol: string): string => symbol.replace("/", "");
-const isCoin = (symbol: string): boolean => symbol.includes("/");
+export const isCoin = (symbol: string): boolean => symbol.includes("/");
 
 const NEW_YORK = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/New_York", hourCycle: "h23",
@@ -193,11 +228,96 @@ export class Alpaca {
     ]));
   }
 
+  /**
+   * Prices, spreads and turnover of many symbols at once. The price is live. For stocks it comes from
+   * IEX, while turnover comes from the whole market with a delay of 15 minutes.
+   */
+  async views(symbols: readonly string[], now: number): Promise<Map<string, View>> {
+    const coins = symbols.filter(isCoin).join(",");
+    const stocks = symbols.filter((s) => !isCoin(s)).join(",");
+    const none: Record<string, Snapshot> = {};
+    const stock = (feed: string) => stocks
+      ? this.#call<Record<string, Snapshot>>(`${DATA}/v2/stocks/snapshots?feed=${feed}&symbols=${stocks}`) : none;
+    const [live, market, pairs] = await Promise.all([
+      stock("iex"), stock("delayed_sip"),
+      coins ? this.#call<{ snapshots: Record<string, Snapshot> }>(
+        `${DATA}/v1beta3/crypto/us/snapshots?symbols=${encodeURIComponent(coins)}`) : { snapshots: none },
+    ]);
+    const today = newYork(now).day;
+    const out = new Map<string, View>();
+    for (const symbol of symbols) {
+      const coin = isCoin(symbol);
+      const [near, far] = coin ? [pairs.snapshots[symbol], pairs.snapshots[symbol]] : [live[symbol], market[symbol]];
+      const [bar, last] = [far?.dailyBar, far?.prevDailyBar];
+      const trades = [near?.latestTrade, far?.latestTrade].flatMap((t) => (t ? [{ price: t.p, at: Date.parse(t.t) }] : []));
+      const quotes = [near?.latestQuote, far?.latestQuote].flatMap((q) =>
+        q && q.bp > 0 && q.ap > 0 ? [{ price: (q.bp + q.ap) / 2, at: Date.parse(q.t), spread: (2 * (q.ap - q.bp)) / (q.ap + q.bp) }] : []);
+      const latest = coin ? quotes[0] : trades.sort((a, b) => b.at - a.at)[0];
+      if (!bar || !last || !latest) continue;
+      out.set(symbol, {
+        price: latest.price, at: latest.at,
+        // Before the first trade of a day, the latest bar is still the one of the day before.
+        before: coin || bar.t.slice(0, 10) === today ? last.c : bar.c,
+        spread: Math.min(...quotes.map((q) => q.spread), 1),
+        dollars: Math.max(bar.v * bar.vw, last.v * last.vw),
+      });
+    }
+    return out;
+  }
+
+  /** The latest bars of one symbol, oldest first. Those of stocks cover the whole market and are 15 minutes late. */
+  async chart(symbol: string, timeframe: string, start: string, count: number): Promise<Candle[]> {
+    const page = await this.#call<{ bars: Record<string, RawBar[]> | null }>(
+      `${DATA}${isCoin(symbol) ? "/v1beta3/crypto/us" : "/v2/stocks"}/bars?${new URLSearchParams({
+        symbols: symbol, timeframe, start, limit: `${count}`, sort: "desc",
+        ...(isCoin(symbol) ? {} : { feed: "sip", adjustment: "all" }),
+      })}`);
+    return (page.bars?.[symbol] ?? []).reverse().map((b) => ({
+      at: Date.parse(b.t), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v,
+    }));
+  }
+
+  /** News, latest first. */
+  async news(since: number, symbols: readonly string[] = [], limit = 50): Promise<Article[]> {
+    const { news } = await this.#call<{
+      news: { created_at: string; symbols: string[]; headline: string; summary: string; content: string }[];
+    }>(`${DATA}/v1beta1/news?${new URLSearchParams({
+      start: new Date(since).toISOString(), limit: `${limit}`, include_content: "true",
+      ...(symbols.length ? { symbols: symbols.map(plain).join(",") } : {}),
+    })}`);
+    return news.map((n) => ({
+      at: Date.parse(n.created_at), symbols: n.symbols, headline: n.headline,
+      text: (n.content || n.summary).replace(/<[^>]*>/g, " ").replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim(),
+    }));
+  }
+
+  /** The hundred US stocks and funds with the most trades today. */
+  async busiest(): Promise<string[]> {
+    const list = await this.#call<{ most_actives: { symbol: string }[] }>(
+      `${DATA}/v1beta1/screener/stocks/most-actives?by=trades&top=100`);
+    return list.most_actives.map((s) => s.symbol);
+  }
+
   // Paper account
 
+  /** Null when Alpaca doesn't know the symbol. */
+  async asset(symbol: string): Promise<Asset | null> {
+    try {
+      const a = await this.#call<{
+        name: string; tradable: boolean; shortable: boolean; easy_to_borrow: boolean; fractionable: boolean;
+      }>(`${PAPER}/v2/assets/${encodeURIComponent(symbol)}`);
+      return {
+        name: a.name, tradable: a.tradable, shortable: a.shortable && a.easy_to_borrow, divisible: a.fractionable,
+      };
+    } catch (error) {
+      if (error instanceof AlpacaError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
   async clock(): Promise<Clock> {
-    const c = await this.#call<{ is_open: boolean; next_close: string }>(`${PAPER}/v2/clock`);
-    return { open: c.is_open, closes: Date.parse(c.next_close) };
+    const c = await this.#call<{ is_open: boolean; next_open: string; next_close: string }>(`${PAPER}/v2/clock`);
+    return { open: c.is_open, opens: Date.parse(c.next_open), closes: Date.parse(c.next_close) };
   }
 
   /** New York closing time of each trading day. Half days close at 13:00. */
@@ -214,11 +334,16 @@ export class Alpaca {
   }
 
   async positions(): Promise<Position[]> {
-    const rows = await this.#call<
-      { symbol: string; market_value: string; unrealized_plpc: string }[]>(`${PAPER}/v2/positions`);
-    return rows.map((p) => ({
-      symbol: plain(p.symbol), value: Number(p.market_value), gain: Number(p.unrealized_plpc),
-    }));
+    const rows = await this.#call<{
+      symbol: string; asset_class: string; market_value: string; cost_basis: string; unrealized_pl: string;
+    }[]>(`${PAPER}/v2/positions`);
+    return rows.map((p) => {
+      const symbol = plain(p.symbol);
+      return {
+        symbol, name: p.asset_class === "crypto" ? symbol.replace(/USD$/, "/USD") : symbol,
+        value: Number(p.market_value), gain: Number(p.unrealized_pl) / Math.abs(Number(p.cost_basis)),
+      };
+    });
   }
 
   async buy(symbol: string, dollars: number, id: string): Promise<Order> {
@@ -229,7 +354,12 @@ export class Alpaca {
     return this.#submit({ symbol, notional: dollars.toFixed(2), side: "sell" }, id);
   }
 
-  /** Sell everything held in one symbol. Null when there is nothing to sell. */
+  /** Trade whole shares. Selling more than the account holds is a bet on a fall. */
+  async trade(symbol: string, side: Order["side"], shares: number, id: string): Promise<Order> {
+    return this.#submit({ symbol, qty: `${shares}`, side }, id);
+  }
+
+  /** End a position, whichever way it bets. Null when there is none. */
   async close(symbol: string): Promise<Order | null> {
     try {
       return order(await this.#call(`${PAPER}/v2/positions/${plain(symbol)}`, { method: "DELETE" }));
