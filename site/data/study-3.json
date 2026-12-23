@@ -1,0 +1,119 @@
+{
+ "ideas": [
+  {
+   "idea": 19,
+   "name": "Let the news decide",
+   "early": -0.03929,
+   "late": -0.02591,
+   "sharpe": -0.2263,
+   "marks": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 7,
+   "used": false
+  },
+  {
+   "idea": 20,
+   "name": "Rank 500 companies",
+   "early": -0.01577,
+   "late": -0.04677,
+   "sharpe": -0.1923,
+   "marks": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 21,
+   "name": "Night winners against night losers",
+   "early": -0.2647,
+   "late": -0.3541,
+   "sharpe": -4.114,
+   "marks": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 22,
+   "name": "Idle money owns the Nasdaq at night",
+   "early": 0.1249,
+   "late": 0.1265,
+   "sharpe": null,
+   "marks": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "passed": true,
+   "versions": 3,
+   "used": true
+  },
+  {
+   "idea": 23,
+   "name": "Idle money follows every market",
+   "early": -0.2083,
+   "late": 0.07543,
+   "sharpe": null,
+   "marks": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 24,
+   "name": "No coins in a bear market",
+   "early": -0.1311,
+   "late": 0.005845,
+   "sharpe": null,
+   "marks": [
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  }
+ ],
+ "desk": {
+  "before": {
+   "early": 1.045,
+   "late": 0.3584,
+   "volatility": 0.3708,
+   "fall": -0.3836,
+   "sharpe": 1.568
+  },
+  "after": {
+   "early": 1.17,
+   "late": 0.4849,
+   "volatility": 0.3911,
+   "fall": -0.3469,
+   "sharpe": 1.696
+  }
+ }
+}
