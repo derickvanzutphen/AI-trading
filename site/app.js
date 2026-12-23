@@ -153,7 +153,7 @@ function showIdeas(first, second) {
     i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2),
     i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
       : i.sharpe === null ? "Worse than before" : MISSED[i.marks.indexOf(false)],
-  ]).concat([["Let an AI trade the news", "", "", "", "Can’t be tested on the past, so it races live"]]));
+  ]).concat([["Let an AI trade the news", "", "", "", "Can’t be tested on the past, only live"]]));
   const [before, after] = [first.desk.before, second.desk.after];
   $("ideas-result").textContent =
     `With the winners on board and about the same risk, the desk made ${percent(after.early)} a year to 2022 instead of ${
@@ -318,6 +318,7 @@ function showDuel(ai, rules) {
     if (!from) return to > 0 ? `Bought ${name} for ${size}.` : `Bet on a fall of ${name} with ${size}.`;
     return `Changed ${name} from ${percent(Math.abs(from))} to ${size}.`;
   };
+  $("diary-title").hidden = !diary.length;
   $("diary").replaceChildren(...diary.slice(0, 8).map((e) => el("li", {}, el("time", {}, clock(e.at)), el("div", {},
     ...(e.comment ? [el("p", {}, e.comment)] : []),
     ...e.trades.map((t) => el("p", { class: "deed" }, el("b", {}, story(t, e.by)), t.why ? ` ${t.why}` : ""))))));
@@ -383,6 +384,11 @@ async function refresh() {
       showLive(state);
       const ai = await read("api/ai");
       if (ai.heartbeat && ai.start) showDuel(ai, state);
+      else if (ai.events?.length) {
+        $("ai").hidden = $("ai-link").hidden = false;
+        $("ai-title").textContent = "Rules against AI: the AI can’t start yet";
+        $("ai-note").textContent = `${ai.events[0].text}.`;
+      }
       return;
     }
     $("notice").textContent = "The desk isn’t trading yet. The results below are a backtest.";

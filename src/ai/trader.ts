@@ -112,7 +112,7 @@ export class Trader {
   }
 
   #close(look: Look): void {
-    if (look.entry.cost) this.#store.addEntry(look.entry);
+    if (look.entry.cost || look.entry.trades.length) this.#store.addEntry(look.entry);
     if (this.#look === look) this.#look = null;
   }
 
@@ -257,6 +257,7 @@ export class Trader {
       return `${symbol} is closed with ${pct(held.gain)}.`;
     }
 
+    if (Math.abs(share) < 0.01) throw new Refusal("share is in percent, so it has to be 0 or at least 1");
     const old = this.#plans()[plain(symbol!)];
     const stop = (number(args, "stop") ?? 100 * (old?.stop ?? STOP)) / 100;
     const goal = number(args, "goal");
@@ -291,9 +292,10 @@ export class Trader {
       this.#store.set("plans", { ...this.#plans(), [plain(symbol!)]: plan });
       return `${symbol} stays at ${pct(from / equity)} of the account. ${plans}`;
     }
-    // Coins can only be bought with settled money.
-    if (coin) change = Math.min(change, 0.99 * settled);
-    if (coin && change > 0 && change < SMALLEST * equity) throw new Refusal("money from a sale takes a day to settle before it can buy coins");
+    if (coin && change > 0) {
+      change = Math.min(change, 0.99 * settled);
+      if (change < SMALLEST * equity) throw new Refusal("no settled money is left for coins. Money from the sale of a stock settles the next day");
+    }
     const side = change > 0 ? "buy" : "sell";
     const id = `ai-${settings.run}-${now}-${plain(symbol!)}-${side}`;
     const shares = Math.floor(Math.abs(change) / view.price);

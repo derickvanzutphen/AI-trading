@@ -135,7 +135,7 @@ test("the risk manager cuts what is too large and refuses what is too small, too
     [buy("NVDA", 90), buy("AMD", -90), buy("TSLA", 90), buy("SPY", 50)],
     [buy("PENNY", 5), buy("THIN", 5), buy("WIDE", 5), buy("HARD", -5), buy("SOL/USD", 5)],
     [buy("ETH/USD", -5), buy("NVDA", 10, { stop: 60 }), buy("NOPE", 5), buy("NVDA", 10)],
-    [finish()],
+    [buy("NVDA", 0.2), finish()],
   ]);
   exchange.volumes.set("THIN", 1000);
   exchange.spreads.set("WIDE", 0.02);
@@ -146,7 +146,7 @@ test("the risk manager cuts what is too large and refuses what is too small, too
   assert.ok(Math.abs(share("AMD") + 0.35) < 0.001 && Math.abs(share("TSLA") - 0.3) < 0.001);
   assert.ok(Math.abs(share("NVDA") - 0.1) < 0.001, "cut to 35% first, then to 10% because the model asked");
   const expected = [/now \+35\.0%/, /now -35\.0%/, /now \+30\.0%/, /no room left/, /too small/, /too small/, /too wide/, /can't be sold short/, /4 things at once/,
-    /can't be sold short|doesn't trade/, /stop has to be from 1 to 25/, /doesn't trade NOPE/, /now \+10\.0%/];
+    /can't be sold short|doesn't trade/, /stop has to be from 1 to 25/, /doesn't trade NOPE/, /now \+10\.0%/, /has to be 0 or at least 1/, /Done/];
   for (const [i, answer] of answers().entries()) assert.match(answer, expected[i]!);
   assert.ok(busiest() <= 50);
 });
@@ -214,7 +214,16 @@ test("the public never sees a price, an amount of money or a link in what it wri
   assert.equal(holdings[0]!.why, "Broke …, target … or …. See now");
 });
 
-test("stock orders wait for the market to open", async () => {
+test("stock orders wait for the market to open, and coins for settled money", async () => {
+  const { exchange, run, script, answers } = setUp(flat, [[buy("SPY", 35), buy("QQQ", 35), buy("IWM", 30)], [finish(60)]]);
+  await run(1);
+  script.push([["trade", { symbol: "SPY", share: 0, why: "" }], buy("BTC/USD", 30)], [finish(5)]);
+  await run(61);
+  assert.match(answers()[1]!, /no settled money is left/);
+  assert.ok(!exchange.units.has("BTCUSD"));
+});
+
+test("only coins trade at the weekend", async () => {
   const { exchange, run, answers } = setUp(flat, [[buy("NVDA", 10), buy("BTC/USD", 10)], [finish()]]);
   exchange.now = Date.parse("2026-12-12T15:00:30Z");
   await run(1);

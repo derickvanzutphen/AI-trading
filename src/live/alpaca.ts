@@ -135,9 +135,9 @@ export class Alpaca {
         signal: AbortSignal.timeout(15_000),
       });
       if (r.ok) return (r.status === 204 ? undefined : await r.json()) as T;
-      const text = (await r.text()).slice(0, 300);
+      const text = await r.text();
       if (attempt === attempts || (r.status !== 429 && r.status < 500)) {
-        throw new AlpacaError(r.status, text);
+        throw new AlpacaError(r.status, text.match(/"message":\s*"([^"]+)"/)?.[1] ?? text.slice(0, 300));
       }
       await new Promise((f) => setTimeout(f, 500 * 2 ** attempt));
     }
@@ -325,6 +325,10 @@ export class Alpaca {
     const days = await this.#call<{ date: string; close: string }[]>(
       `${PAPER}/v2/calendar?start=${start}&end=${end}`);
     return new Map(days.map((d) => [d.date, d.close]));
+  }
+
+  async accountId(): Promise<string> {
+    return (await this.#call<{ id: string }>(`${PAPER}/v2/account`)).id;
   }
 
   async account(): Promise<Account> {

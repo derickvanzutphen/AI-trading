@@ -88,11 +88,11 @@ export class TradingDesk extends Room {
 /** The AI trader. It stays off until it has a paper account of its own and a key for the model. */
 export class AiDesk extends Room {
   readonly #trader = this.#open();
+  #alone = false;
 
   #open(): Trader | null {
     const { AI_ALPACA_KEY_ID: key, AI_ALPACA_SECRET_KEY: secret, DEEPINFRA_API_KEY: model, PAUSED } = this.env;
-    // In one account, the two desks would count each other's money as their own.
-    if (!key || !secret || !model || key.trim() === this.env.ALPACA_KEY_ID?.trim()) return null;
+    if (!key || !secret || !model) return null;
     return new Trader({
       store: this.store, alpaca: new Alpaca(key.trim(), secret.trim()), paused: PAUSED === "true",
       model: new Model(model.trim(), settings.model),
@@ -100,7 +100,19 @@ export class AiDesk extends Room {
   }
 
   protected async work() {
-    return await this.#trader?.tick() ?? false;
+    if (!this.#trader) return false;
+    if (!this.#alone) await this.#checkAccounts();
+    return this.#trader.tick();
+  }
+
+  /** In one account, the two desks would count each other's money as their own. */
+  async #checkAccounts() {
+    const { ALPACA_KEY_ID, ALPACA_SECRET_KEY, AI_ALPACA_KEY_ID, AI_ALPACA_SECRET_KEY } = this.env;
+    const pairs = [[ALPACA_KEY_ID, ALPACA_SECRET_KEY], [AI_ALPACA_KEY_ID, AI_ALPACA_SECRET_KEY]];
+    const [rules, own] = await Promise.all(pairs.map(([key, secret]) =>
+      key && secret ? new Alpaca(key.trim(), secret.trim()).accountId() : null));
+    if (rules === own) throw new Error("The keys of the AI trader open the same paper account as the rules. It needs an account of its own");
+    this.#alone = true;
   }
 
   async step(): Promise<boolean> {

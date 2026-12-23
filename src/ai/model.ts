@@ -23,7 +23,7 @@ export interface ModelSettings {
 
 interface Answer {
   choices: { message: Message }[];
-  usage?: { prompt_tokens: number; completion_tokens: number; estimated_cost?: number };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; estimated_cost?: number };
 }
 
 /** The most it may write in one answer, its thinking included. */
@@ -59,8 +59,8 @@ export class Model {
     const { choices, usage } = await response.json() as Answer;
     const message = choices[0]?.message;
     if (!message) throw new Error("the language model sent an empty answer");
-    const cost = usage?.estimated_cost ??
-      ((usage?.prompt_tokens ?? 0) * price.read + (usage?.completion_tokens ?? 0) * price.written) / 1e6;
-    return { message, cost };
+    // Without a bill, assume a large one, so that the budget still holds.
+    const { prompt_tokens: read = 50_000, completion_tokens: written = LONGEST } = usage ?? {};
+    return { message, cost: usage?.estimated_cost ?? (read * price.read + written * price.written) / 1e6 };
   }
 }
