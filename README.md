@@ -8,7 +8,7 @@ A trading bot that runs day and night on real prices with fake money. It takes b
 </picture>
 
 > [!IMPORTANT]
-> This is a backtest, not a live record. It made 65% a year since 2019 but only 26% a year since 2022, and it lost money in 2022 and 2025. Read [the risk assessment](docs/risk.md) before you believe the big number.
+> This is a backtest, not a live record. It made 67% a year since 2019 but only 26% a year since 2022, and it lost money in 2022 and 2025. Read [the risk assessment](docs/risk.md) before you believe the big number.
 
 **See it live:** [nightdesk.derickdvz2.workers.dev](https://nightdesk.derickdvz2.workers.dev) shows what it holds, every trade it made and what each one cost. Next to it, an AI trader with an account of its own tries to beat it.
 
@@ -50,7 +50,7 @@ Prices are real, from January 2019 to November 2026: hourly for coins, and by th
 
 | | Return a year | Since 2022 | Deepest fall | Sharpe ratio |
 | --- | --- | --- | --- | --- |
-| **Nightdesk as configured** | 65% | 26% | 39% | 1.55 |
+| **Nightdesk as configured** | 67% | 26% | 38% | 1.57 |
 | Crypto trends alone, in the same account | 52% | 15% | 38% | 1.37 |
 | Hold Bitcoin | 42% | 5% | 77% | 0.88 |
 | Hold the S&P 500 | 16% | 11% | 34% | 0.89 |
@@ -59,13 +59,14 @@ Prices are real, from January 2019 to November 2026: hourly for coins, and by th
 | Machine learning on its own, since 2020 | 14% | −4% | 84% | 0.55 |
 | Day trading Bitcoin and Ether themselves | −78% | −81% | 100% | −4.98 |
 
-- **A second source of profit helped more than any tuning.** Eleven ideas were written down with pass marks and then tested. Only day trading the Nasdaq-100 passed. It hardly moves with crypto, so it raised the return since 2022 from 15% to 26% a year at the same risk.
-- **Famous strategies failed.** The opening range breakout loses its profit to trading costs. Owning the 20 strongest of the 1,000 most traded US companies lost money, and choosing from more of them did worse.
+- **A second source of profit helped more than any tuning.** Seventeen ideas were written down with pass marks and then tested. Day trading the Nasdaq-100 passed. It hardly moves with crypto, so it raised the return since 2022 from 15% to 26% a year at the same risk. Letting those trades borrow for a few hours passed too, and added a little.
+- **Famous strategies failed.** Following the busiest stocks of the morning made 84% a year before costs and lost 54% after them. The rules of two popular open-source bots lost 19% and 85% a year, mostly to fees. Owning the 20 strongest of the 1,000 most traded US companies lost money, and choosing from more of them did worse.
+- **Reacting faster made less.** Checking coins every minute instead of every hour cut the return of the same rules from 54% to 39% a year.
 - **More risk stops paying.** Four times the position size left the long-run return of the crypto pod almost unchanged, turned its return since 2022 negative and deepened the worst fall to 66%.
 - **Day trading coins fails on fees alone.** The same strategy goes from +31% a year to −78% once each trade costs 0.27%.
 - **Machine learning didn't earn its place.** Boosted trees retrained every six months had a small amount of real skill, and trading on it cost more than it made.
 
-[The study](docs/study.md) has the plan, the pass marks and every result, good and bad. All 84 versions that were tried count in the luck test.
+[The first study](docs/study.md) and [the second](docs/study-2.md) have the plans, the pass marks and every result, good and bad. All 109 versions that were tried count in the luck test.
 
 ## Run it
 

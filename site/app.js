@@ -147,10 +147,10 @@ function showControls(controls) {
 function showIdeas(first, second) {
   const ideas = [...first.ideas, ...second.ideas];
   const kept = ideas.filter((i) => i.used).length;
-  $("ideas-title").textContent = `${ideas.length} ideas tested to improve it, ${kept} kept`;
+  $("ideas-title").textContent = `${new Set(ideas.map((i) => i.idea)).size} ideas tested to improve it, ${kept} kept`;
   const change = (i, x) => (i.sharpe === null ? `${signed(x).replace("%", "")} points` : percent(x, 1));
   fillTable($("ideas"), ["Idea", "A year to 2022", "A year since 2023", "Sharpe ratio", "Verdict"], ideas.map((i) => [
-    i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2),
+    i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2).replace("-", "−"),
     i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
       : i.sharpe === null ? "Worse than before" : MISSED[i.marks.indexOf(false)],
   ]).concat([["Let an AI trade the news", "", "", "", "Can’t be tested on the past, only live"]]));

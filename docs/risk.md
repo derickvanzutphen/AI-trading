@@ -1,6 +1,6 @@
 # Risk assessment
 
-Numbers are from the backtest of 22 December 2026, on real prices from January 2019 to November 2026. The dashboard shows the latest ones.
+Numbers are from the backtest of 23 December 2026, on real prices from January 2019 to November 2026. The dashboard shows the latest ones.
 
 ## How much risk is accepted
 
@@ -23,27 +23,27 @@ The backtest checks these limits once an hour, and sees a day trade only when it
 
 | | All years | Since 2022 |
 | --- | --- | --- |
-| Return a year | 65% | 26% |
-| Chance of a losing year | 10% | 27% |
-| Chance of a fall of 30% or more within a year | 16% | 25% |
-| Chance of a fall of 50% or more within a year | 0.3% | 0.9% |
+| Return a year | 67% | 26% |
+| Chance of a losing year | 9% | 26% |
+| Chance of a fall of 30% or more within a year | 16% | 24% |
+| Chance of a fall of 50% or more within a year | 0.2% | 0.8% |
 
 The chances come from 5,000 possible years, made by reshuffling blocks of about ten days so that losing streaks stay together.
 
-One day in 20 loses 2.5% or more, and those days lose 4.2% on average. One day in 100 loses 5.0% or more. About 43% of months lose money.
+One day in 20 loses 2.5% or more, and those days lose 4.2% on average. One day in 100 loses 5.1% or more. About 43% of months lose money.
 
 ## Main risks
 
 | Risk | Why it matters | What limits it | What is left |
 | --- | --- | --- | --- |
-| **The edge is fading** | Most of the profit came before 2022. On the years since then, the chance that the edge is more than luck is only 27%. | Live results are public and compared with Bitcoin, the S&P 500 and quant funds | High |
-| **A few days make the profit** | Without its ten best days in eight years, the desk made 46% a year instead of 65%. Missing one of them by being offline would hurt. | The desk checks every minute and tries again when something fails | High |
+| **The edge is fading** | Most of the profit came before 2022. On the years since then, the chance that the edge is more than luck is only 25%. | Live results are public and compared with Bitcoin, the S&P 500 and quant funds | High |
+| **A few days make the profit** | Without its ten best days in eight years, the desk made 48% a year instead of 67%. Missing one of them by being offline would hurt. | The desk checks every minute and tries again when something fails | High |
 | **All coins fall together** | The desk's daily returns have a 0.64 correlation with Bitcoin's | Trends that turn down are sold, and coins are never bought with borrowed money | High |
 | **Everyone knows the day trades** | The rules were published in 2024. In the three years since then they made 4% in 2024, 1% in 2025 and 19% in 2026. | They passed at real spreads, and still worked with orders ten minutes late | High |
 | **A day trade moves three times as fast as the Nasdaq** | Alone, the day trades lost 4.4% on their worst day | The position is checked every half hour, the daily limit every minute, and nothing is held overnight | Medium |
 | **Day trades borrow for a few hours** | With coins and a day trade together, positions can add up to about 120% of the account | Only funds are bought this way, and they are sold before the close. If that sale fails, the desk tries again every minute. | Low |
 | **Picking winners afterwards** | Solana was chosen knowing that it survived. Trading the three most traded coins of each month instead made 45% a year, against 55% for the desk's own three. | Shown next to the headline number | Medium |
-| **Too many attempts** | The best of many versions looks good by luck | All 84 versions are published and counted in the luck test, which gives 97% | Medium |
+| **Too many attempts** | The best of many versions looks good by luck | All 109 versions are published and counted in the luck test, which gives 97% | Medium |
 | **Real fills are worse than paper fills** | Alpaca's paper account ignores the size of an order | Only coins with a spread under 0.12%. The site shows what each trade really cost. | Medium |
 | **Money isn't free in time** | Alpaca only sells coins for settled money, and money from a day trade settles on the next trading day | The backtest follows the same rule, and coins always get their money first | Low |
 | **The desk sees one exchange, not the whole market** | Alpaca's free feed shows today's fund prices on IEX only | Tested on those prices since 2020: the day trades made 10.4% a year, against 10.7% with every exchange | Low |
