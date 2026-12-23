@@ -288,7 +288,7 @@ export class Trader {
       held = undefined;
     }
     const from = held?.value ?? 0;
-    const name = asset.name.replace(/ \/ US Dollar$| (Class [A-Z] )?(Common|Ordinary|Capital) (Stock|Shares?).*$/i, "");
+    const name = asset.name.replace(/ \/ US Dollar$| (Class [A-Z] )?(Common|Ordinary|Capital) (Stock|Shares?).*$/i, "").trim();
     const plan: Plan = { name, stop, goal: goal === null ? null : goal / 100, why };
     const plans = `Stop at -${(100 * stop).toFixed(1)}%${goal === null ? "" : `, goal at +${goal.toFixed(1)}%`}.`;
     let change = target - from;

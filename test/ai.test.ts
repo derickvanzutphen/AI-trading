@@ -45,12 +45,12 @@ function setUp(price: Prices, script: Answer[] = [], cost = 0.001) {
   const feeds: typeof fetch = async (url) => {
     exchange.requests.push(`GET ${url}`);
     if (String(url).includes("cnbc")) throw new Error("no connection");
-    if (String(url).includes("nasdaq")) return new Response("gone", { status: 404 });
+    if (String(url).includes("investing")) return new Response("gone", { status: 404 });
     const item = (minutes: number, title: string) => `<item ><title>${title}</title><link>https://example.com</link><pubDate>${
       new Date(exchange.now - minutes * MINUTE).toUTCString()}</pubDate></item>`;
     return new Response(String(url).includes("federalreserve")
       ? `<rss><channel><title>Feed</title>${item(200, "<![CDATA[Rates stay where they are]]>")}${item(13 * 60, "Yesterday")}</channel></rss>`
-      : `<rss><channel>${item(-5, "Tomorrow")}${item(7, "Oil &amp; gas prices jump")}</channel></rss>`);
+      : `<rss><channel>${item(-5, "Tomorrow")}${item(7, "Oil &amp; gas prices jump, and China&#x2019;s don&#39;t")}</channel></rss>`);
   };
   const trader = new Trader({
     store, alpaca: new Alpaca("key", "secret", exchange.fetch), model: new Model("key", settings.model, language),
@@ -92,7 +92,7 @@ test("reads the market, trades, explains itself and comes back when it said it w
   assert.equal(asked.length, 3);
   assert.match(asked[0]![1]!.content!, /Monday 2026-12-14, 10:00 in New York. The US market is open until 16:00/);
   assert.match(asked[0]![1]!.content!, /60 min ago, NVDA: Chip maker raises its forecast/);
-  assert.match(asked[0]![1]!.content!, /LAST 12 HOURS\n7 min ago, MarketWatch: Oil & gas prices jump\n7 min ago, Cointelegraph: .*\n3 hours ago, Federal Reserve: Rates stay where they are\n\n/);
+  assert.match(asked[0]![1]!.content!, /LAST 12 HOURS\n7 min ago, Bloomberg: Oil & gas prices jump, and China’s don't\n7 min ago, Wall Street Journal: .*\n7 min ago, Cointelegraph: .*\n3 hours ago, Federal Reserve: Rates stay where they are\n\n/);
   const [looked, chart, news] = answers();
   assert.match(looked!, /NVDA \| 100\.00 \| today \+0\.0%.*NVDA Inc\., can be sold short\nBTC\/USD/);
   assert.equal(chart!.split("\n").length, 41);

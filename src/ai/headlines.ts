@@ -7,9 +7,10 @@ const HOUR = 3_600_000;
 /** Some sites turn away visitors that don't say what they are. */
 const AGENT = "Mozilla/5.0 (compatible; headline reader)";
 const FEEDS: Readonly<Record<string, string>> = {
-  CNBC: "https://www.cnbc.com/id/100003114/device/rss/rss.html",
-  MarketWatch: "https://feeds.content.dowjones.io/public/rss/mw_topstories",
-  Nasdaq: "https://www.nasdaq.com/feed/rssoutbound?category=Markets",
+  Bloomberg: "https://feeds.bloomberg.com/markets/news.rss",
+  "Wall Street Journal": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+  CNBC: "https://www.cnbc.com/id/100727362/device/rss/rss.html",
+  "Investing.com": "https://www.investing.com/rss/news_14.rss",
   "Federal Reserve": "https://www.federalreserve.gov/feeds/press_all.xml",
   Cointelegraph: "https://cointelegraph.com/rss",
 };
@@ -40,5 +41,5 @@ function read(source: string, feed: string): Headline[] {
 
 const tag = (item: string, name: string): string =>
   (item.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1] ?? "").replace(/<!\[CDATA\[|\]\]>/g, "")
-    .replace(/&(#0?39|#x27|apos);/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&[a-z#0-9]+;/gi, " ")
-    .replace(/\s+/g, " ").trim();
+    .replace(/&#(x?)([\da-f]+);/gi, (_, hex, code) => String.fromCodePoint(parseInt(code, hex ? 16 : 10)))
+    .replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&[a-z]+;/gi, " ").replace(/\s+/g, " ").trim();
