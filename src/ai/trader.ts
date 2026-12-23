@@ -443,7 +443,7 @@ export class Trader {
     const [stocks, coins] = [list.filter((s) => !isCoin(s)), list.filter(isCoin)];
     const start = utcDay(now - 370 * DAY);
     const closes = await Promise.all([
-      stocks.length ? this.#alpaca.stockDaily(stocks, start, utcDay(now - DAY)) : [],
+      stocks.length ? this.#alpaca.stockDaily(stocks, start, now) : [],
       coins.length ? this.#alpaca.cryptoDaily(coins, start, utcDay(now)) : [],
     ]);
     return new Map(closes.flatMap((c) => [...c]).map(([s, c]) => [s, past(c, isCoin(s) ? utcDay(now) : day)]));

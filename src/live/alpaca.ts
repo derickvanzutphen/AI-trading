@@ -218,10 +218,14 @@ export class Alpaca {
     })]));
   }
 
-  /** Daily closes, adjusted for dividends and splits. */
-  async stockDaily(symbols: readonly string[], start: string, end: string) {
+  /**
+   * Daily closes so far, adjusted for dividends and splits. The free plan refuses prices of the whole
+   * market from the last 15 minutes, so this stops just before them.
+   */
+  async stockDaily(symbols: readonly string[], start: string, now: number) {
     const bars = await this.#bars("/v2/stocks/bars", {
-      symbols: symbols.join(","), timeframe: "1Day", start, end, feed: "sip", adjustment: "all",
+      symbols: symbols.join(","), timeframe: "1Day", start, end: new Date(now - 16 * 60_000).toISOString(),
+      feed: "sip", adjustment: "all",
     });
     return new Map(symbols.map((s) => [
       s, (bars[s] ?? []).map((b) => ({ day: b.t.slice(0, 10), close: b.c })),

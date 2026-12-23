@@ -148,9 +148,14 @@ export class Exchange {
         [s, { p: this.#price(s, this.now), t: new Date(this.now).toISOString() }])) });
     }
     if (path.endsWith("/bars")) {
-      // A date stands for the whole day.
+      // A date stands for the whole day, which ends at midnight in New York.
       const until = url.searchParams.get("end");
-      const end = Math.min(this.now, until ? Date.parse(until) + (until.length === 10 ? DAY - 1 : 0) : this.now);
+      const last = !until ? this.now : until.length > 10 ? Date.parse(until)
+        : newYorkTime(new Date(Date.parse(until) + DAY).toISOString().slice(0, 10), "00:00");
+      if (until && url.searchParams.get("feed") === "sip" && last > this.now - HOUR / 4) {
+        return { status: 403, body: { message: "subscription does not permit querying recent SIP data" } };
+      }
+      const end = Math.min(this.now, last);
       const latest = url.searchParams.get("sort") === "desc";
       return ok({
         next_page_token: null,

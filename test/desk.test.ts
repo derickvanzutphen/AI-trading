@@ -202,6 +202,14 @@ test("a coin waits for money from a fund sale to settle, and is bought the next 
   assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 0);
 });
 
+test("compares each day with the benchmarks, an hour after it ends", async () => {
+  const { exchange, store, open } = setUp(drift(0.01));
+  await run(open(), exchange, 25 * 60 + 1);
+  const [monday] = store.days();
+  assert.deepEqual(Object.keys(monday!.benchmarks!).sort(), ["BTC", "DBMF", "KMLM", "QQQ", "SPY"]);
+  assert.deepEqual(store.events(9), []);
+});
+
 test("reports every holding, what each trade cost and what each sale made", async () => {
   const crash = MONDAY + 26 * HOUR;
   const { exchange, open } = setUp((s, at) => drift(0.01)(s, at) * (at >= crash ? 0.85 : 1));

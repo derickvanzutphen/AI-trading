@@ -236,6 +236,17 @@ test("stock orders wait for the market to open, and coins for settled money", as
   assert.ok(!exchange.units.has("BTCUSD"));
 });
 
+test("can look around in the evening, when it is already tomorrow in UTC", async () => {
+  const { exchange, store, asked, answers, run } = setUp(flat, [
+    [["look_up", { symbols: ["NVDA"] }], ["read_chart", { symbols: ["NVDA"], bars: "1Day" }]], [finish()],
+  ]);
+  exchange.now = Date.parse("2026-12-15T00:10:30Z");
+  await run(1);
+  assert.match(asked[0]![1]!.content!, /Monday 2026-12-14, 19:10 in New York/);
+  assert.match(answers()[0]!, /week \+0\.0%/);
+  assert.deepEqual(store.events(9), []);
+});
+
 test("only coins trade at the weekend", async () => {
   const { exchange, run, answers } = setUp(flat, [[buy("NVDA", 10), buy("BTC/USD", 10)], [finish()]]);
   exchange.now = Date.parse("2026-12-12T15:00:30Z");

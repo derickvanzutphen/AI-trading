@@ -76,7 +76,7 @@ function pretend(owner: string) {
   return { fetcher, log };
 }
 
-/** Looks around, trades something, and comes back in a quarter of an hour. */
+/** Looks around, trades something, and comes back five minutes later. */
 const script: ((open: boolean) => [string, object][])[] = [
   () => [
     ["look_up", { symbols: ["NVDA", "SPY", "SQQQ", "TQQQ", "BTC/USD", "DOGE/USD"] }], ["read_chart", { symbols: ["NVDA", "BTC/USD"], bars: "1Hour" }],
@@ -85,10 +85,10 @@ const script: ((open: boolean) => [string, object][])[] = [
   (open) => [["trade", { symbol: "ETH/USD", share: 10, stop: 3, why: "Rehearsal" }], ...(open ? [
     ["trade", { symbol: "NVDA", share: 10, stop: 3, why: "Rehearsal" }], ["trade", { symbol: "SPY", share: -10, stop: 3, why: "Rehearsal" }],
   ] as [string, object][] : [])],
-  () => [["finish", { comment: "Rehearsal", notes: "Rehearsal", next_look: 15, alarms: [{ symbol: "BTC/USD", below: 1 }] }]],
+  () => [["finish", { comment: "Rehearsal", notes: "Rehearsal", next_look: 5, alarms: [{ symbol: "BTC/USD", below: 1 }] }]],
   () => [["look_up", { symbols: ["ETH/USD"] }]],
   () => [["trade", { symbol: "ETH/USD", share: 0, why: "Rehearsal" }], ["trade", { symbol: "SPY", share: 0, why: "Rehearsal" }]],
-  () => [["finish", { comment: "Rehearsal", notes: "", next_look: 15 }]],
+  () => [["finish", { comment: "Rehearsal", notes: "", next_look: 5 }]],
 ];
 let asked = 0;
 const actor: typeof fetch = async (_url, init) => {
