@@ -27,10 +27,22 @@ The backtest needs the same keys, because prices of US funds can't be downloaded
 
 After that it runs by itself whenever the rules change.
 
+## 4. Let an AI trade next to the rules
+
+This part is optional, and it is the only one that costs money: about a dollar a month. A language model gets a paper account of its own and trades it by itself. It stays off until all three keys below exist.
+
+1. In Alpaca, click the number of your paper account at the top left and choose **Open New Paper Account**. Switch to the new account and generate its own pair of API keys. The two desks can't share an account, because each would count the other's money as its own.
+2. Create an account at [DeepInfra](https://deepinfra.com/), add a few dollars of credit and create an API key.
+3. In the Worker's **Settings**, **Variables and Secrets**, add three entries of type **Secret**: `AI_ALPACA_KEY_ID`, `AI_ALPACA_SECRET_KEY` and `DEEPINFRA_API_KEY`.
+4. Reload the site after five minutes. The section "Rules against AI" shows what the AI bought and why.
+
+The model may spend 3.3 cents a day, so $5 lasts five months. When its money for the day is gone, it waits, while its stops keep working.
+
 ## Change something later
 
 | To do this | Do that |
 | --- | --- |
 | Stop all trading at once | Add a variable `PAUSED` with the value `true` in the Worker's settings. It keeps what it holds. |
 | Take more or less risk | Change `crypto.volatility` in `src/config.ts` |
+| Give the AI more looks a day, or another model | Change `allowance` or `model` in `src/ai/settings.ts` |
 | Restart after the hard stop | Raise `run` by one in `src/config.ts` |

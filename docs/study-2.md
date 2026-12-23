@@ -59,3 +59,26 @@ Ideas that pass get the same risk as the other sources of profit, and the total 
 - **Options.** Alpaca's prices for them start in February 2024. That is too short to judge two periods.
 - **Futures and funding rates.** Alpaca doesn't offer them.
 - **Trading in fractions of a second.** That takes servers next to the exchange, not a better idea.
+
+# Results
+
+Tested on 22 and 23 December 2026. Returns are per year.
+
+| | Idea | To 2022 | Since 2023 | Sharpe ratio | Marks | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12 | React at once | −25.7 points | −5.6 points | | ✗ ✗ | Worse |
+| 13 | OctoBot's grid | −30.3% | −5.5% | −0.35 | ✗ ✗ ✗ ✗ ✗ | Dropped |
+| 13 | binance-trading-bot's trailing stop | −92.5% | −69.7% | −2.19 | ✗ ✗ ✗ ✗ ✗ | Dropped |
+| 14 | Day trade the busiest stocks | BUSY | | | | |
+| 15 | Get paid for other people's fear | FEAR | | | | |
+| 16 | Own the Nasdaq at night | 22.5% | 21.0% | 1.16 | ✓ ✓ ✓ ✓ ✗ | Dropped |
+| 17 | Borrow for a few hours | +2.3 points | +1.3 points | | ✓ ✓ | **Joined the desk** |
+| 18 | Let an AI trade the news | | | | | Races the rules live |
+
+**12. Reacting faster made less.** With the same three coins and rules, checking every hour made 53.7% a year, every 15 minutes 40.8%, every 5 minutes 41.0% and every minute 39.4%. The deepest fall grew from 38% to 47%. The faster desk makes more trades, and many of them follow a jump that is gone an hour later.
+
+**13. The popular bots lose to fees.** The grid made 127,492 trades in eight years. Without costs it would have made 2.6% a year, and with them it lost 19.0% a year. The trailing stop made 15,271 trades and turned 2.1% a year without costs into a loss of 85.1%. Both have settings that a user can change, and both projects warn that profit isn't guaranteed. These are their rules with their own starting settings.
+
+**16. The night is real, but it missed a mark.** Owning TQQQ only at night made 21.8% a year at the spreads that were quoted, with a deepest fall of 22%. It hardly moves with crypto (0.12). Adding it would have raised the desk's Sharpe ratio since 2023 from 1.01 to 1.26, but it would have lowered the one to 2022 from 2.05 to 2.02. The fifth mark asks for both, so it stays out. It lost money in 2022 and 2026. It will be tested again in the summer of 2027, on prices that nobody has seen yet.
+
+**17. Borrowing for a few hours helps a little.** The day trades are often larger than the money that the coins leave idle. With $1.33 for each idle dollar the desk made 67.0% a year instead of 65.3%, with the same deepest fall of 38%.

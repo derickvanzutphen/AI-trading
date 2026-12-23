@@ -60,8 +60,9 @@ const trials = (await Promise.all((await readdir("site/data/trials")).sort().map
   JSON.parse(await readFile(`site/data/trials/${f}`, "utf8")) as Trial[]))).flat();
 /** Rows that only repeat a version for comparison don't count as another attempt. */
 const REPEATS = /no costs|same period|per trade|^Hold/;
-const study = JSON.parse(await readFile("site/data/study.json", "utf8")) as { ideas: { versions: number }[] };
-const tried = trials.filter((t) => !REPEATS.test(t.name)).length + study.ideas.reduce((n, i) => n + i.versions, 0);
+const ideas = (await Promise.all(["study", "study-2"].map(async (f) =>
+  (JSON.parse(await readFile(`site/data/${f}.json`, "utf8")) as { ideas: { versions: number }[] }).ideas))).flat();
+const tried = trials.filter((t) => !REPEATS.test(t.name)).length + ideas.reduce((n, i) => n + i.versions, 0);
 
 /** One point a week is plenty for a chart. */
 const weekly = <T>(x: readonly T[]) => x.filter((_, i) => i % 7 === 6);

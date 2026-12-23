@@ -144,17 +144,19 @@ function showControls(controls) {
   });
 }
 
-function showIdeas({ ideas, desk: { before, after } }) {
+function showIdeas(first, second) {
+  const ideas = [...first.ideas, ...second.ideas];
   const kept = ideas.filter((i) => i.used).length;
   $("ideas-title").textContent = `${ideas.length} ideas tested to improve it, ${kept} kept`;
-  const change = (i, x) => (i.marks.length ? percent(x, 1) : `${signed(x).replace("%", "")} points`);
+  const change = (i, x) => (i.sharpe === null ? `${signed(x).replace("%", "")} points` : percent(x, 1));
   fillTable($("ideas"), ["Idea", "A year to 2022", "A year since 2023", "Sharpe ratio", "Verdict"], ideas.map((i) => [
     i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2),
     i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
-      : MISSED[i.marks.indexOf(false)] ?? "Worse than before",
-  ]));
+      : i.sharpe === null ? "Worse than before" : MISSED[i.marks.indexOf(false)],
+  ]).concat([["Let an AI trade the news", "", "", "", "Can’t be tested on the past, so it races live"]]));
+  const [before, after] = [first.desk.before, second.desk.after];
   $("ideas-result").textContent =
-    `With the winner on board and no more risk than before, the desk made ${percent(after.early)} a year to 2022 instead of ${
+    `With the winners on board and about the same risk, the desk made ${percent(after.early)} a year to 2022 instead of ${
       percent(before.early)}, and ${percent(after.late)} a year since 2023 instead of ${percent(before.late)}.`;
 }
 
@@ -399,9 +401,10 @@ for (const id of ["all", "day"]) {
     showRace(latest);
   };
 }
-const [backtest, study] = await Promise.all([read("data/backtest.json"), read("data/study.json")]);
+const [backtest, study, second] = await Promise.all(
+  ["backtest", "study", "study-2"].map((name) => read(`data/${name}.json`)));
 showEvidence(backtest, backtest.trials);
-showIdeas(study);
+showIdeas(study, second);
 showControls(study.controls);
 showLimits(backtest.limits);
 await refresh();

@@ -38,6 +38,8 @@ const FROM = 365 * 1440;
 /** The desk as it was when the study was planned, before it could borrow. */
 const { desk } = await simulateDesk(1);
 compareWith(desk);
+/** The desk with every idea that passed. */
+let better: Series = desk;
 describe("The desk today", desk);
 console.log();
 tally.versions = 0;
@@ -315,22 +317,27 @@ if (only.has(17)) {
   tally.versions = 0;
   describe("17 the desk with it", after!);
   compare(17, "Borrow for a few hours", before!, after!);
+  if (rows.at(-1)!.passed) better = after!;
 }
 
 const joined = rows.filter((r) => r.passed && pods.has(r.idea));
 console.log("passed:", rows.filter((r) => r.passed).map((r) => `${r.idea} ${r.name}`).join(", ") || "nothing");
 if (joined.length) {
-  const all = [...await dayPods(calendar, 1), ...joined.map((r) => pods.get(r.idea)!)];
+  const margin = rows.some((r) => r.idea === 17 && r.passed) ? 0.75 : 1;
+  const all = [...await dayPods(calendar, margin), ...joined.map((r) => pods.get(r.idea)!)];
   const { shares, result } = size(hourly, all, volatility(desk, 365), calendar);
   describe("The desk before", desk);
   describe(`With ${joined.map((r) => r.name).join(", ")}`, result, `shares ${shares.map((s) => s.toFixed(2)).join(" ")}`);
   byYear(result);
+  better = result;
 }
 if (only.size === 6) {
   const short = (r: Series) => ({
     early: annual(r, "2016", SPLIT), late: annual(r, SPLIT), volatility: volatility(r, 365),
     fall: summarise(r.days, r.returns, 365).maxDrawdown, sharpe: sharpe(r.returns, perYear(r)),
   });
-  await writeFile("site/data/study-2.json", `${JSON.stringify({ ideas: rows, desk: short(desk) }, (_, v: unknown) =>
+  rows.sort((a, b) => a.idea - b.idea);
+  const output = { ideas: rows, desk: { before: short(desk), after: short(better) } };
+  await writeFile("site/data/study-2.json", `${JSON.stringify(output, (_, v: unknown) =>
     typeof v === "number" ? Number(v.toPrecision(4)) : v, 1)}\n`);
 }

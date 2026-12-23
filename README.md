@@ -10,11 +10,11 @@ A trading bot that runs day and night on real prices with fake money. It takes b
 > [!IMPORTANT]
 > This is a backtest, not a live record. It made 65% a year since 2019 but only 26% a year since 2022, and it lost money in 2022 and 2025. Read [the risk assessment](docs/risk.md) before you believe the big number.
 
-**See it live:** [nightdesk.derickdvz2.workers.dev](https://nightdesk.derickdvz2.workers.dev) shows what it holds, every trade it made and what each one cost.
+**See it live:** [nightdesk.derickdvz2.workers.dev](https://nightdesk.derickdvz2.workers.dev) shows what it holds, every trade it made and what each one cost. Next to it, an AI trader with an account of its own tries to beat it.
 
 ## How it works
 
-Every minute a timer on Cloudflare wakes the desk. It runs on a free plan, needs no computer at home and calls no AI model, so it uses no tokens.
+Every minute a timer on Cloudflare wakes the desk. It runs on a free plan and needs no computer at home. Its rules are fixed, so it calls no AI model and uses no tokens.
 
 ```mermaid
 flowchart LR
@@ -31,10 +31,18 @@ flowchart LR
 | Part | What it does |
 | --- | --- |
 | **Crypto pod** | Checks Bitcoin, Ether and Solana every hour against nine trends, from 5 to 360 days long. It buys when a price breaks to a new high and raises a stop behind it. Calm coins get bigger positions. |
-| **Day-trading pod** | Checks the Nasdaq-100 every half hour. When a move leaves the range that is normal for that time of day, it buys a fund that moves three times as much, up or down. It only uses money that the coins leave idle, and always sells before the close. |
+| **Day-trading pod** | Checks the Nasdaq-100 every half hour. When a move leaves the range that is normal for that time of day, it buys a fund that moves three times as much, up or down. It uses money that the coins leave idle, may borrow up to a third more for a few hours, and always sells before the close. |
 | **Risk manager** | Sits between the pods and the broker. It can shrink or close positions, never grow them. |
 
 The crypto rules follow Zarattini, Pagani and Barbon, *Catching Crypto Trends* (2025). The day-trading rules follow Zarattini, Aziz and Barbon, *Beat the Market* (2024).
+
+## Rules against AI
+
+Would an AI do better than fixed rules? The past can't tell, because a language model has read about it. So the two race each other live, each with a fake account of its own.
+
+The AI gets what a human trader has: live prices, charts, headlines, any large US stock, fund or coin, and the choice to bet on a fall. It decides by itself what to do and when to look again, and explains every trade on the website. Plain code stands between it and the broker. It checks every order against the limits, watches the stops every minute while the model sleeps, and keeps the model within a budget of about a dollar a month.
+
+Don't expect the AI to win. In [the best-known live contest](https://www.traderank.ai/alpha-arena-leaderboard) with real money, four of six models lost more than 40% in 17 days.
 
 ## What the tests showed
 
@@ -67,9 +75,10 @@ You need Node 22.18 or later. Prices of US funds need a free Alpaca account, wit
 npm install
 npm test            # rules, risk limits and a full desk against a pretend exchange
 npm run trials      # every version of the crypto rules
-npm run study       # the eleven ideas for improving them
+npm run study       # the first eleven ideas for improving them
+npm run study-2     # six more, which give the desk more freedom
 npm run backtest    # the desk as configured
-npm run rehearse    # the live desk on real prices for an hour, with a pretend account
+npm run rehearse    # both live desks on real prices for an hour, with pretend accounts
 ```
 
 To run your own desk, follow [the setup guide](docs/setup.md). It takes about ten minutes and costs nothing.
@@ -81,6 +90,7 @@ To run your own desk, follow [the setup guide](docs/setup.md). It takes about te
 | [`src/config.ts`](src/config.ts) | Every setting. The backtest and the live desk read the same file. |
 | [`src/core`](src/core) | Trading rules, order planning, risk manager and statistics |
 | [`src/live`](src/live) | The desk itself, the Alpaca client and the Cloudflare entry point |
+| [`src/ai`](src/ai) | The AI trader: its instructions, its tools and the limits on its orders |
 | [`backtest`](backtest) | Simulator, price history, and every version and idea that was tried |
 | [`site`](site) | The dashboard, in plain HTML, CSS and JavaScript |
 | [`test`](test) | Tests, including crashes, refused orders, late prices and restarts |
