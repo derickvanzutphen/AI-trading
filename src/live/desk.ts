@@ -260,12 +260,15 @@ export class Desk {
         const pod = this.#pod(symbol);
         // Coins need settled money of the desk's own. A day trade may borrow until the close, with
         // some room to spare, because Alpaca keeps a reserve for a price that moves.
-        const most = pod === "crypto" ? 0.99 * Math.min(cash, settled) : (0.96 * cash) / this.#config.day.margin;
-        const value = side === "sell" ? wanted : Math.min(wanted, most);
+        const own = pod === "crypto" ? 0.99 * Math.min(cash, settled) : 0.96 * cash;
+        let value = side === "sell" ? wanted : Math.min(wanted, pod === "crypto" ? own : own / this.#config.day.margin);
         if (side === "buy" && value < equity * SMALLEST) continue;
+        const id = `${this.#config.run}-${slot}-${symbol}-${side}`;
         try {
-          const order = close ? await this.#alpaca.close(symbol)
-            : await this.#alpaca[side](name(symbol), value, `${this.#config.run}-${slot}-${symbol}-${side}`);
+          let order: Order | null;
+          if (close) order = await this.#alpaca.close(symbol);
+          else if (side === "sell") order = await this.#alpaca.sell(name(symbol), value, id);
+          else ({ order, value } = await this.#buy(now, name(symbol), value, own, id));
           this.#store.set(`refused:${symbol}`, null);
           if (!order) continue;
           sent.push({ order: { ...order, symbol }, value });
@@ -285,6 +288,19 @@ export class Desk {
           gain: side === "sell" ? positions.find((p) => p.symbol === symbol)?.gain ?? null : null,
         });
       });
+    }
+  }
+
+  /** Buy, partly on loan if need be. On wild days Alpaca lends less, and then it buys without a loan. */
+  async #buy(
+    now: number, symbol: string, value: number, own: number, id: string,
+  ): Promise<{ order: Order; value: number }> {
+    try {
+      return { order: await this.#alpaca.buy(symbol, value, id), value };
+    } catch (error) {
+      if (!(error instanceof AlpacaError && error.status === 403 && value > own)) throw error;
+      this.#store.log(now, "warning", `Alpaca didn't lend for ${symbol}, so the day trade is smaller. ${error.message}`);
+      return { order: await this.#alpaca.buy(symbol, own, `${id}-own`), value: own };
     }
   }
 

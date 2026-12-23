@@ -28,6 +28,8 @@ export class Exchange {
   readonly volumes = new Map<string, number>();
   /** Set to make every order fail, or every order in one symbol. */
   refuse: boolean | string = false;
+  /** Money of its own that the account needs for each dollar in a fund that moves three times as much. */
+  margin = 0.75;
   /** How long after its end a half-hour bar comes out, by symbol, in milliseconds. */
   readonly late = new Map<string, number>();
   /** Money from fund sales, which can't buy coins before the next trading day. */
@@ -191,8 +193,7 @@ export class Exchange {
     if (this.refuse === true || this.refuse === symbol) return { status: 403, body: { message: "insufficient balance" } };
     const coin = COIN.test(symbol);
     const had = this.units.get(symbol) ?? 0;
-    // A fund that moves three times as much needs 75 cents for each dollar.
-    if (side === "buy" && had >= 0 && value > (coin ? this.settled : this.cash / 0.75)) {
+    if (side === "buy" && had >= 0 && value > (coin ? this.settled : this.cash / this.margin)) {
       return { status: 403, body: { message: "insufficient buying power" } };
     }
     const after = had + (side === "buy" ? value : -value) / this.#price(symbol, this.now);

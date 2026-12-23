@@ -148,10 +148,15 @@ test("looks again for a bar that is late, and trades the other market meanwhile"
   assert.ok(store.events(50).some((e) => /bar for IWM isn't out yet/.test(e.text)));
 });
 
-test("coins get the money first, a day trade borrows a little on what is idle, and pays it back by the close", async () => {
+/** Coins that rise all day beside a rising Nasdaq, with 40% of the money left over for day trades. */
+function bothRise() {
   const rising = drift(0.01);
-  const { exchange, store, open } = setUp((s, at) => s.endsWith("USD") ? rising(s, at) : session(NASDAQ_UP)(s, at),
+  return setUp((s, at) => s.endsWith("USD") ? rising(s, at) : session(NASDAQ_UP)(s, at),
     { ...config, crypto: { ...config.crypto, share: 0.6 } });
+}
+
+test("coins get the money first, a day trade borrows a little on what is idle, and pays it back by the close", async () => {
+  const { exchange, store, open } = bothRise();
   const desk = open();
   let most = 0;
   for (let i = 0; i < 24 * 60; i++) {
@@ -165,6 +170,18 @@ test("coins get the money first, a day trade borrows a little on what is idle, a
   assert.ok(coins.every((o) => o.side === "buy"), "no coin was sold to pay for a day trade");
   assert.ok(most > 1.05 && most < 1.2, "the day trade used the idle money and a third more");
   assert.equal(store.events(50).filter((e) => e.text.includes("refused")).length, 0);
+});
+
+test("a day trade goes in without a loan when Alpaca doesn't lend for it", async () => {
+  const { exchange, store, open } = bothRise();
+  exchange.margin = 1;
+  const desk = open();
+  for (let i = 0; i < 24 * 60; i++) {
+    await run(desk, exchange, 1);
+    assert.ok(exchange.cash >= 0, "nothing is borrowed");
+  }
+  assert.ok(exchange.orders.some((o) => o.symbol === "TQQQ" && o.side === "buy"), "it still trades");
+  assert.ok(store.events(50).some((e) => /didn't lend for TQQQ/.test(e.text)));
 });
 
 test("a coin waits for money from a fund sale to settle, and is bought the next trading day", async () => {
