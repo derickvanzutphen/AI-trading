@@ -60,15 +60,22 @@ function showEvidence(b, trials) {
     ["S&P 500", ...years.map((y) => signed(b.years[y].stocks, 0))],
   ]);
 
-  const [trends, ...trades] = b.pods;
+  const podName = (name) => ({ crypto: "Crypto trends", QQQ: "Nasdaq by day", night: "Nasdaq at night" })[name] ?? name;
   fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Worst day", "Correlation with crypto trends"], [
-    ["Crypto trends", percent(trends.annual), percent(trends.since2022), trends.sharpe.toFixed(2), percent(-trends.maxDrawdown),
-      percent(-trends.worstDay), ""],
-    ...trades.map((p) => [`Day trades, ${nameOf(p.name)}`, percent(p.annual), percent(p.since2022),
-      p.sharpe.toFixed(2), percent(-p.maxDrawdown), percent(-p.worstDay), p.correlation.toFixed(2).replace("-", "−")]),
+    ...b.pods.map((p, i) => [podName(p.name), percent(p.annual), percent(p.since2022), p.sharpe.toFixed(2),
+      percent(-p.maxDrawdown), percent(-p.worstDay), i ? p.correlation.toFixed(2).replace("-", "−") : ""]),
     [el("b", {}, "The whole desk"), percent(desk.annual), percent(recent.desk.annual), desk.sharpe.toFixed(2),
       percent(-desk.maxDrawdown), percent(-desk.worstDay), ""],
   ]);
+
+  const { months, pods } = b.mix;
+  lineChart($("mix"), {
+    labels: months, stacked: true,
+    lines: pods.map((p, i) => ({ name: podName(p.name), values: p.weights, colour: `var(--part-${i + 1})` })),
+    tick: percent, value: (v) => percent(v),
+    axis: (i) => date(`${months[i]}-15`, { month: "short", year: "numeric" }),
+    moment: (i) => date(`${months[i]}-15`, { month: "long", year: "numeric" }),
+  });
 
   const size = (t) => t.name.match(/\d+%/)[0];
   const levels = trials.filter((t) => t.group === "Risk level" && ["50%", "100%", "200%", "400%"].includes(size(t)));
@@ -144,8 +151,8 @@ function showControls(controls) {
   });
 }
 
-function showIdeas(first, second) {
-  const ideas = [...first.ideas, ...second.ideas];
+function showIdeas(studies) {
+  const ideas = studies.flatMap((s) => s.ideas);
   const kept = ideas.filter((i) => i.used).length;
   $("ideas-title").textContent = `${new Set(ideas.map((i) => i.idea)).size} ideas tested to improve it, ${kept} kept`;
   const change = (i, x) => (i.sharpe === null ? `${signed(x).replace("%", "")} points` : percent(x, 1));
@@ -154,10 +161,29 @@ function showIdeas(first, second) {
     i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
       : i.sharpe === null ? "Worse than before" : MISSED[i.marks.indexOf(false)],
   ]).concat([["Let an AI trade the news", "", "", "", "Can’t be tested on the past, only live"]]));
-  const [before, after] = [first.desk.before, second.desk.after];
+  const [before, after] = [studies[0].desk.before, studies.at(-1).desk.after];
   $("ideas-result").textContent =
     `With the winners on board and about the same risk, the desk made ${percent(after.early)} a year to 2022 instead of ${
       percent(before.early)}, and ${percent(after.late)} a year since 2023 instead of ${percent(before.late)}.`;
+}
+
+/** Every version of the rules, with what it promised on past prices and what it did live. */
+function showVersions(versions, live) {
+  $("versions-title").textContent = `${plural(versions.length - 1, "change")} to the strategy so far, each one tested first`;
+  const widest = Math.max(...versions.flatMap((v) => [v.annual, v.since2022]));
+  $("versions-list").replaceChildren(...versions.map((v, i) => {
+    const [from, next] = [live?.versions[v.since], live?.versions[versions[i + 1]?.since]];
+    const until = next ?? { at: live?.now, equity: live?.equity };
+    const hours = from ? (until.at - from.at) / 3_600_000 : 0;
+    const time = hours < 48 ? plural(Math.max(1, Math.round(hours)), "hour") : plural(Math.round(hours / 24), "day");
+    return el("li", {},
+      el("time", {}, clock(from?.at ?? Date.parse(v.since))),
+      el("div", {}, el("h3", {}, v.name), el("p", {}, `${v.change} ${v.why}`),
+        el("p", { class: "note" }, `Sharpe ratio ${v.sharpe.toFixed(2)}, deepest fall ${percent(-v.fall)}. `,
+          el("a", { href: `https://github.com/derickvanzutphen/AI-trading/commit/${v.commit}` }, "See the code"))),
+      el("div", {}, share(v.annual, widest, DESK, 0), share(v.since2022, widest, "var(--quiet)", 0)),
+      from ? el("p", {}, el("b", {}, signed(until.equity / from.equity - 1)), ` live, in ${time}`) : "");
+  }));
 }
 
 // The live desk
@@ -230,10 +256,10 @@ function showRace(state) {
 
 const what = (name, symbol) => el("div", { class: "what" }, el("b", {}, name), el("span", {}, ticker(symbol)));
 /** A share of the account with a bar. A bet on a fall has an outlined bar. */
-const share = (weight, widest, colour) => el("div", { class: "share" }, el("b", {}, percent(Math.abs(weight), 1)),
+const share = (weight, widest, colour, digits = 1) => el("div", { class: "share" }, el("b", {}, percent(Math.abs(weight), digits)),
   el("i", { style: `width:${(100 * Math.abs(weight)) / widest}%;${weight < 0 ? `border:2px solid ${colour}` : `background:${colour}`}` }));
 
-function showHoldings({ holdings, crypto, day }) {
+function showHoldings({ holdings, crypto, day, night }) {
   const cash = Math.max(0, 1 - holdings.reduce((sum, h) => sum + h.weight, 0));
   const invested = Math.round(100 * (1 - cash));
   $("holdings-title").textContent = invested < 2 ? "All in cash, waiting for a chance"
@@ -263,6 +289,9 @@ function showHoldings({ holdings, crypto, day }) {
       "Each square is one trend, from the last 5 days up to the last 360. A filled square is a trend the bot is riding. More filled squares mean a bigger position."),
     block("Day trades", day.map((m) => [nameOf(m.signal), trade(m)]),
     "Checked every half hour while the US market is open. It bets on a move that is too big for the time of day, and always sells before the close."),
+    block("Nights", [[nameOf(night.signal), night.held ? "Owns it until the morning"
+      : night.on === false ? "Stays out, because the market is below its average" : "Waits for the evening"]],
+    "Money that is idle just before the US close owns the Nasdaq-100 until just after the next open, as long as it is above its average of 200 days."),
   );
 }
 
@@ -363,6 +392,7 @@ function showLive(state) {
   );
 
   showHoldings(state);
+  showVersions(versions, state);
   showLimits(state.limits, state);
   showTrades(state);
   $("events").replaceChildren(...(state.events.length
@@ -407,11 +437,12 @@ for (const id of ["all", "day"]) {
     showRace(latest);
   };
 }
-const [backtest, study, second] = await Promise.all(
-  ["backtest", "study", "study-2"].map((name) => read(`data/${name}.json`)));
+const [backtest, versions, ...studies] = await Promise.all(
+  ["backtest", "versions", "study", "study-2", "study-3"].map((name) => read(`data/${name}.json`)));
 showEvidence(backtest, backtest.trials);
-showIdeas(study, second);
-showControls(study.controls);
+showVersions(versions, null);
+showIdeas(studies);
+showControls(studies[0].controls);
 showLimits(backtest.limits);
 await refresh();
 setInterval(() => {

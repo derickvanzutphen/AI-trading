@@ -15,7 +15,7 @@
 <body>
 <header class="band mast">
   <a href="./">Nightdesk</a>
-  <nav><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#ai" id="ai-link" hidden>Rules against AI</a><a href="#limits">Risk limits</a><a href="#evidence">Evidence</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
+  <nav><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#ai" id="ai-link" hidden>Rules against AI</a><a href="#limits">Risk limits</a><a href="#evidence">Evidence</a><a href="#versions">Changes</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
 </header>
 <main>
   <section class="band lead">
@@ -76,19 +76,30 @@
 
   <section class="band">
     <h2>Where the profit comes from</h2>
-    <p class="intro">Two sources of profit hardly move together, so when one has a bad month, the other often doesn’t. The day trades use money that the crypto trends leave idle, with up to a third more borrowed for a few hours, and they are always sold before the close.</p>
+    <p class="intro">Three sources of profit take turns with the same money. Coins get it first. What they leave idle day trades the Nasdaq-100, with up to a third more borrowed until the close, and then owns it until the next morning.</p>
     <div class="scroll"><table id="pods"></table></div>
+    <figure>
+      <figcaption id="mix-title">How the money was split in the backtest, as an average for each month. The rest was cash.</figcaption>
+      <div id="mix" class="chart" role="img" aria-labelledby="mix-title"></div>
+    </figure>
   </section>
 
-  <section class="band tint">
-    <h2 id="ideas-title">Ideas that were tested to improve it</h2>
-    <p class="intro">Every rule below was written down with its pass marks before it was tested. An idea had to make money after costs both before and after 2023, survive double costs and slightly different settings, and make the whole desk better at the same risk.</p>
-    <div class="scroll"><table id="ideas"></table></div>
-    <p id="ideas-result" class="intro gap"></p>
-    <p class="note">The <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study.md">first study</a> and the <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-2.md">second study</a> have the plans, every number and the sources.</p>
+  <section class="band tint" id="versions">
+    <h2 id="versions-title">How the strategy changed</h2>
+    <p class="intro">The rules only change when an idea passes marks that were written down before its test. Every version stays on this list, with what it promised on past prices and what it did live.</p>
+    <p class="legend gap">Return a year on past prices: <span><i style="background:var(--desk)"></i>since 2019</span> <span><i style="background:var(--quiet)"></i>since 2022</span></p>
+    <ol id="versions-list" class="versions"></ol>
   </section>
 
   <section class="band">
+    <h2 id="ideas-title">Ideas that were tested to improve it</h2>
+    <p class="intro">Every rule below was written down with its pass marks before it was tested. An idea had to make money after costs both before and after 2023, survive double costs and slightly different settings, and make the whole desk better.</p>
+    <div class="scroll"><table id="ideas"></table></div>
+    <p id="ideas-result" class="intro gap"></p>
+    <p class="note">The <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study.md">first</a>, <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-2.md">second</a> and <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-3.md">third study</a> have the plans, every number and the sources.</p>
+  </section>
+
+  <section class="band tint">
     <h2>More risk stops paying</h2>
     <div class="split">
       <div>
@@ -102,7 +113,7 @@
     </div>
   </section>
 
-  <section class="band tint">
+  <section class="band">
     <h2>Where day trading works, and where it doesn’t</h2>
     <div class="split">
       <div>
@@ -126,7 +137,7 @@
     </div>
   </section>
 
-  <section class="band">
+  <section class="band tint">
     <h2>How bad it could get</h2>
     <div class="split">
       <div>
@@ -140,16 +151,16 @@
     </div>
   </section>
 
-  <section class="band tint">
+  <section class="band">
     <h2>Skill or luck?</h2>
     <div class="split">
       <p id="luck-story"></p>
-      <p>That is why the live record matters more than the backtest. The rules last changed on 23 December 2026, the desk’s second day. Any later change will be dated in the public git history.</p>
+      <p>That is why the live record matters more than the backtest, and why every change to the rules is <a href="#versions">on a dated list</a>.</p>
     </div>
     <details><summary>All versions of the crypto rules</summary><div class="scroll"><table id="trials"></table></div></details>
   </section>
 
-  <section class="band" id="log" hidden>
+  <section class="band tint" id="log" hidden>
     <h2>Latest trades</h2>
     <p id="trade-story" class="intro"></p>
     <div class="scroll"><table id="trades"></table></div>

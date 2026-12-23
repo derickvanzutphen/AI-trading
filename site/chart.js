@@ -40,20 +40,24 @@ export function lineChart(box, options) {
   draw(box, options);
 }
 
-/** Lines over time with a crosshair. A null value leaves a gap at the start of a line. */
-function draw(box, { labels, lines, tick, value, axis, moment, log = false }) {
+/**
+ * Lines over time with a crosshair. A null value leaves a gap at the start of a line. Stacked lines
+ * become layers that share one whole.
+ */
+function draw(box, { labels, lines, tick, value, axis, moment, log = false, stacked = false }) {
   const width = box.clientWidth;
   const height = box.clientHeight;
   if (!width) return;
   const phone = width < 640;
-  const area = { left: 56, right: width - (phone ? 10 : 150), top: 12, bottom: height - 30 };
+  // Layers fill the whole chart, so on a phone their names go above it.
+  const area = { left: 56, right: width - (phone ? 10 : 150), top: stacked && phone ? 56 : 12, bottom: height - 30 };
   const scale = log ? Math.log : (v) => v;
   const all = lines.flatMap((l) => l.values).filter((v) => v !== null);
   let low = scale(Math.min(...all));
   let high = scale(Math.max(...all));
   const room = (high - low || 0.01) * 0.06;
-  low -= room;
-  high += room;
+  low = stacked ? 0 : low - room;
+  high = stacked ? 1 : high + room;
   const x = (i) => area.left + ((area.right - area.left) * i) / Math.max(labels.length - 1, 1);
   const y = (v) => area.bottom - ((area.bottom - area.top) * (scale(v) - low)) / (high - low);
 
@@ -73,7 +77,15 @@ function draw(box, { labels, lines, tick, value, axis, moment, log = false }) {
     const anchor = k === 0 ? "start" : k === count - 1 ? "end" : "middle";
     svg.append(shape("text", { x: x(i), y: height - 8, "text-anchor": anchor }, axis(i)));
   }
-  for (const line of lines) {
+  /** The top of a number of layers. */
+  const top = (layers, i) => lines.slice(0, layers).reduce((sum, l) => sum + l.values[i], 0);
+  for (const [k, line] of stacked ? lines.entries() : []) {
+    const edge = (layers) => labels.map((_, i) => `${x(i)},${y(top(layers, i))}`);
+    svg.append(shape("polygon", {
+      points: [...edge(k), ...edge(k + 1).reverse()].join(" "), fill: line.colour, stroke: "var(--ground)", "stroke-width": 1.5,
+    }));
+  }
+  for (const line of stacked ? [] : lines) {
     const points = line.values.flatMap((v, i) => v === null ? [] : [`${x(i)},${y(v)}`]);
     svg.append(shape("polyline", {
       points: points.join(" "), fill: "none", stroke: line.colour,
@@ -81,15 +93,19 @@ function draw(box, { labels, lines, tick, value, axis, moment, log = false }) {
       ...(line.dashed && { "stroke-dasharray": "2 5" }),
     }));
   }
-  const ends = lines.map((l) => ({ ...l, end: y(l.values.at(-1)) })).sort((a, b) => a.end - b.end);
+  const last = labels.length - 1;
+  const ends = lines.map((l, k) => ({ ...l, end: y(stacked ? (top(k, last) + top(k + 1, last)) / 2 : l.values[last]) }))
+    .sort((a, b) => a.end - b.end);
   ends.forEach((l, k) => {
     l.at = k ? Math.max(l.end, ends[k - 1].at + 20) : l.end;
   });
   const overflow = Math.max(0, ends.at(-1).at - area.bottom);
   for (const l of ends) {
-    svg.append(shape("circle", {
-      cx: area.right, cy: l.end, r: 5, fill: l.colour, stroke: "var(--ground)", "stroke-width": 2,
-    }));
+    if (!stacked) {
+      svg.append(shape("circle", {
+        cx: area.right, cy: l.end, r: 5, fill: l.colour, stroke: "var(--ground)", "stroke-width": 2,
+      }));
+    }
     if (!phone) {
       svg.append(shape("text", { x: area.right + 12, y: l.at - overflow + 5, class: "name" }, l.name));
     }

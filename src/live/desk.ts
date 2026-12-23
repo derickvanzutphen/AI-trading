@@ -57,12 +57,17 @@ interface NightState {
   weight: number;
 }
 
+/** What the account was worth when a version of the rules took over. */
+interface Start { at: number; equity: number }
+
 export interface Tools {
   store: Store;
   alpaca: Alpaca;
   config: Config;
   /** Set PAUSED=true in Cloudflare to stop all trading without touching the code. */
   paused: boolean;
+  /** Every version of the rules that has traded, oldest first. */
+  versions?: readonly { since: string }[];
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -72,6 +77,7 @@ export class Desk {
   readonly #alpaca: Alpaca;
   readonly #config: Config;
   readonly #paused: boolean;
+  readonly #versions: readonly { since: string }[];
   readonly #wait: (ms: number) => Promise<void>;
 
   constructor(tools: Tools) {
@@ -80,6 +86,7 @@ export class Desk {
     this.#alpaca = tools.alpaca;
     this.#config = tools.config;
     this.#paused = tools.paused;
+    this.#versions = tools.versions ?? [];
     this.#wait = tools.wait ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
   }
 
@@ -88,6 +95,7 @@ export class Desk {
       this.#alpaca.account(), this.#alpaca.positions(), this.#alpaca.clock(),
     ]);
     const ruling = this.#books.update(now, account, positions);
+    this.#noteVersion(now, account.equity);
     const held = new Map(positions.map((p) => [p.symbol, p.value]));
 
     await this.#books.guard(now, "benchmarks", () => this.#benchmarks(now));
@@ -110,6 +118,20 @@ export class Desk {
       // a sale that failed a minute ago.
       .filter((o) => o.close || due[pod(o.symbol)]);
     await this.#execute(now, orders, account.equity, positions, pod);
+  }
+
+  /** Write down what the account was worth when a version of the rules took over. */
+  #noteVersion(now: number, equity: number) {
+    const known = this.#store.get<Record<string, Start>>("versions") ?? {};
+    const latest = this.#versions.at(-1)?.since;
+    if (!latest || known[latest]) return;
+    // The desk had changed before it kept this list. Its history by the minute still has those moments.
+    for (const { since } of this.#versions) {
+      const from = Date.parse(since);
+      const then = this.#store.equitySince(from).find((p) => p.at < from + HOUR);
+      if (!known[since] && then) known[since] = { at: then.at, equity: then.value };
+    }
+    this.#store.set("versions", { ...known, [latest]: { at: now, equity } });
   }
 
   // Crypto
@@ -382,12 +404,13 @@ export class Desk {
   state(now: number) {
     const crypto = this.#store.get<CryptoState>("crypto");
     const session = this.#store.get<DayState>("day");
+    const night = this.#store.get<NightState>("night");
     const { signal, fund } = this.#config.night;
     const page = this.#books.page(now);
     const holds = (symbol: string) => page.holdings.some((h) => h.symbol === symbol);
     const traded = Object.values(session?.markets ?? {}).some((m) => m.side);
     return {
-      ...page, paused: this.#paused,
+      ...page, paused: this.#paused, versions: this.#store.get<Record<string, Start>>("versions") ?? {},
       crypto: crypto && {
         hour: crypto.hour * HOUR, lookbacks: this.#config.crypto.lookbacks,
         coins: Object.entries(crypto.coins).map(([pair, c]) => ({
@@ -400,7 +423,7 @@ export class Desk {
         return { signal, side, held: holds(side === 1 ? up : down) };
       }),
       /** Whether the last evening's look said to own the market at night, and whether it does right now. */
-      night: { signal, on: Boolean(this.#store.get<NightState>("night")?.weight), held: !traded && holds(fund) },
+      night: { signal, on: night && night.weight > 0, held: !traded && holds(fund) },
     };
   }
 }

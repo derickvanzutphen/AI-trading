@@ -1,0 +1,26 @@
+[
+  {
+    "since": "2026-12-22T19:01:30Z",
+    "name": "Follow the coins",
+    "change": "Buys Bitcoin, Ether and Solana while they trend up, and waits in cash while they fall.",
+    "why": "The best of 30 versions of a published rule.",
+    "annual": 0.536, "since2022": 0.156, "sharpe": 1.35, "fall": -0.376,
+    "commit": "16a1172e5175aa7884303f7cd7b5c821fa85745c"
+  },
+  {
+    "since": "2026-12-22T23:28:30Z",
+    "name": "Day trade the Nasdaq",
+    "change": "Money that the coins leave idle bets on big moves of the Nasdaq-100, up or down, and is out before the close.",
+    "why": "The only one of 11 ideas in the first study that passed.",
+    "annual": 0.652, "since2022": 0.256, "sharpe": 1.55, "fall": -0.385,
+    "commit": "14f1c868e7c977bcf4e90190fb2943b3980f780a"
+  },
+  {
+    "since": "2026-12-23T01:47:00Z",
+    "name": "Borrow until the close",
+    "change": "A day trade may use a third more than the idle money. The loan ends the same day and costs no interest.",
+    "why": "The only one of six ideas in the second study that passed.",
+    "annual": 0.669, "since2022": 0.265, "sharpe": 1.57, "fall": -0.384,
+    "commit": "4547e483f94486e0e5b29aafcb6be4663064b61a"
+  }
+]

@@ -9,7 +9,7 @@ import { config } from "../src/config.ts";
 import {
   correlation, deflatedSharpe, futures, sharpeRange, tailRisk,
 } from "../src/core/analysis.ts";
-import { byPeriod, compound, summarise } from "../src/core/stats.ts";
+import { byPeriod, compound, sum, summarise } from "../src/core/stats.ts";
 import { loadDaily } from "./alpaca.ts";
 import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
@@ -21,6 +21,7 @@ const RECENT = "2022";
 const { bands, limits } = config;
 
 const { desk, parts } = await simulateDesk();
+const coins = config.crypto.pairs.length;
 const btc = await loadHourly(["BTC"], "2018-01", END.slice(0, 7));
 const bitcoin = simulate(crypto.market(btc), crypto.hold(btc), { from: FROM, bands });
 const index = (await loadDaily(["SPY"], END)).get("SPY")!;
@@ -60,7 +61,7 @@ const trials = (await Promise.all((await readdir("site/data/trials")).sort().map
   JSON.parse(await readFile(`site/data/trials/${f}`, "utf8")) as Trial[]))).flat();
 /** Rows that only repeat a version for comparison don't count as another attempt. */
 const REPEATS = /no costs|same period|per trade|^Hold/;
-const ideas = (await Promise.all(["study", "study-2"].map(async (f) =>
+const ideas = (await Promise.all(["study", "study-2", "study-3"].map(async (f) =>
   (JSON.parse(await readFile(`site/data/${f}.json`, "utf8")) as { ideas: { versions: number }[] }).ideas))).flat();
 const tried = trials.filter((t) => !REPEATS.test(t.name)).length + ideas.reduce((n, i) => n + i.versions, 0);
 
@@ -88,6 +89,13 @@ const output = {
     desk: r, bitcoin: byPeriod(bitcoin.days, bitcoin.returns, 4).get(y), stocks: byPeriod(spy.days, spy.returns, 4).get(y),
   }])),
   months: Object.fromEntries(byPeriod(desk.days, desk.returns, 7)),
+  /** Average share of the account in each pod by month. Day trades and nights only hold something for a part of each day. */
+  mix: {
+    months: [...desk.mix.keys()],
+    pods: parts.map(({ name }, k) => ({
+      name, weights: [...desk.mix.values()].map((w) => (k ? w[coins + k - 1]! : sum(w.slice(0, coins)))),
+    })),
+  },
   curve: { days: weekly(desk.days), desk: curve(desk), bitcoin: curve(bitcoin), stocks: curve(spy) },
   risk: {
     day95: tailRisk(desk.returns, 0.95), day99: tailRisk(desk.returns, 0.99),
@@ -109,5 +117,5 @@ const output = {
 const short = (_: string, v: unknown) => (typeof v === "number" ? Number(v.toPrecision(5)) : v);
 await mkdir("site/data", { recursive: true });
 await writeFile("site/data/backtest.json", `${JSON.stringify(output, short, 1)}\n`);
-const { months: _, curve: __, trials: ___, ...shown } = output;
+const { months: _, curve: __, trials: ___, mix: ____, ...shown } = output;
 console.log(JSON.stringify(shown, short, 1));

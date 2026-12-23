@@ -292,6 +292,22 @@ test("reports every holding, what each trade cost and what each sale made", asyn
   assert.deepEqual(desk.state(exchange.now).holdings, []);
 });
 
+test("notes what the account was worth when each version of the rules took over", async () => {
+  const { exchange, store } = setUp(drift(0.01), DAYS);
+  const open = (versions: { since: string }[]) => new Desk({
+    store, config: DAYS, paused: false, versions, wait: async () => {}, alpaca: new Alpaca("key", "secret", exchange.fetch),
+  });
+  const [before, first, second, third] = ["2026-12-13T09:00:00Z", "2026-12-14T00:00:10Z", "2026-12-14T00:20:00Z", "2026-12-14T00:40:00Z"].map((since) => ({ since }));
+  await run(open([]), exchange, 45);
+  const desk = open([before!, first!, second!, third!]);
+  await run(desk, exchange, 10);
+  const { versions } = desk.state(exchange.now);
+  assert.deepEqual(Object.keys(versions).sort(), [first!.since, second!.since, third!.since]);
+  assert.deepEqual(versions[first!.since], { at: MONDAY, equity: 100_000 });
+  assert.equal(versions[second!.since]!.at, MONDAY + 20 * MINUTE);
+  assert.equal(versions[third!.since]!.at, MONDAY + 45 * MINUTE, "the latest one starts when the desk first runs it");
+});
+
 test("a database from the first version gains the new columns and keeps its trades", () => {
   const sql = memorySql();
   sql.exec(`CREATE TABLE trades (

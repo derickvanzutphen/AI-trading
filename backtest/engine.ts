@@ -35,6 +35,8 @@ export interface Result {
   /** Average share of the account that was invested, and the share at the end of each day. */
   invested: number;
   exposure: number[];
+  /** Average weight of each symbol in each month. */
+  mix: Map<string, number[]>;
   events: { day: string; text: string }[];
 }
 
@@ -56,6 +58,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
   const days: string[] = [];
   const returns: number[] = [];
   const exposure: number[] = [];
+  const months = new Map<string, { steps: number; weights: number[] }>();
   /** Money from sales that isn't settled yet. */
   let pending: { until: number; value: number }[] = [];
   let cash = 1;
@@ -108,6 +111,13 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
       costs += fee / equity;
     }
     invested += 1 - cash / equity;
+    const month = months.get(day.slice(0, 7)) ?? { steps: 0, weights: symbols.map(() => 0) };
+    months.set(day.slice(0, 7), month);
+    month.steps++;
+    symbols.forEach((s, i) => {
+      const u = units.get(s);
+      if (u) month.weights[i]! += (u * price[i]!) / equity;
+    });
 
     if (t === time.length - 1 || dayOf(time[t + 1]!) !== day) {
       const end = cash + total(symbols.map((s, i) => {
@@ -124,6 +134,7 @@ export function simulate(market: Market, strategy: Strategy, options: Options): 
   return {
     days, returns, events, trades: trades / years, turnover: turnover / years,
     costs: costs / years, invested: invested / (time.length - options.from), exposure,
+    mix: new Map([...months].map(([m, { steps, weights }]) => [m, weights.map((w) => w / steps)])),
   };
 }
 

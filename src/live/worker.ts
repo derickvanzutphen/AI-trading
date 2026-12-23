@@ -1,6 +1,7 @@
 /** The Cloudflare side: a clock that rings every minute, and the two desks that answer it. */
 
 import { DurableObject } from "cloudflare:workers";
+import versions from "../../site/data/versions.json" with { type: "json" };
 import { Model } from "../ai/model.ts";
 import { settings } from "../ai/settings.ts";
 import { Trader } from "../ai/trader.ts";
@@ -65,7 +66,7 @@ export class TradingDesk extends Room {
     const { ALPACA_KEY_ID: key, ALPACA_SECRET_KEY: secret, PAUSED } = this.env;
     if (!key || !secret) return null;
     const alpaca = new Alpaca(key.trim(), secret.trim());
-    return new Desk({ store: this.store, alpaca, config, paused: PAUSED === "true" });
+    return new Desk({ store: this.store, alpaca, config, versions, paused: PAUSED === "true" });
   }
 
   protected async work() {
