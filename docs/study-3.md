@@ -70,3 +70,30 @@ If more than one idea passes, the desk with all of them must beat the desk with 
 
 - **Headlines read by a language model.** It may remember what happened next. The [AI trader](study-2.md) does this live instead.
 - **News trading in seconds.** Funds with machines next to the exchange react within milliseconds. A bot that looks once a minute only gets what they leave.
+
+# Results
+
+**One idea of the six joined the desk: owning the Nasdaq at night with idle money.** Tested on 23 December 2026. Returns are per year.
+
+| | Idea | To 2022 | Since 2023 | Sharpe ratio | Marks | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 19 | Let the news decide | −3.9% | −2.6% | −0.23 | ✗ ✗ ✗ ✗ ✗ | Dropped |
+| 20 | Rank 500 companies | −1.6% | −4.7% | −0.19 | ✗ ✗ ✗ ✗ ✗ | Dropped |
+| 21 | Night winners against night losers | −26.5% | −35.4% | −4.11 | ✗ ✗ ✗ ✗ ✗ | Dropped |
+| 22 | Idle money owns the Nasdaq at night | +12.5 points | +12.7 points |  | ✓ ✓ ✓ ✓ | **Joined the desk** |
+| 23 | Idle money follows every market | −20.8 points | +7.5 points |  | ✗ ✗ ✗ ✗ | Dropped |
+| 24 | No coins in a bear market | −13.1 points | +0.6 points |  | ✗ ✗ ✗ ✗ | Dropped |
+
+**19. The news didn't pay in companies that the desk can afford to trade.** It lost 3.4% a year, and 2.3% even before costs. After a move with news, following it made 0.8% a year. Betting that moves without news would come back lost 4.9%. In the paper this made 35% a year before costs, from 1995 to 2009, and many funds have read it since. A filing also says that something happened, not whether it was good. Judging that takes a reader, so it is left to the AI trader.
+
+**20. The machine learned something, but not enough.** Its forecasts agreed with what happened next in every year, with a correlation between 0.01 and 0.05. Owning the best 50 companies and betting against the worst 50 still lost 1.4% a year before costs, and 3.1% after them.
+
+**21. The night winners keep winning, and the costs keep more.** This made 4.5% a year before costs. It trades 100 companies twice a day, which costs 40% a year, so it lost 30.1%.
+
+**22. Idle money earns the most at night.** Before, about half of the desk's money did nothing after the close. With that money in TQQQ until the morning, the desk made 79.8% a year instead of 67.0%, and 48.5% instead of 35.8% since 2023. Its deepest fall was 34.7% instead of 38.4%. The Sharpe ratio rose from 2.06 to 2.13 in the first period and from 1.03 to 1.23 in the second. An average of 150 or 250 days works as well as one of 200. It isn't free of bad years: the desk lost 11.0% in 2022 instead of 4.3%, and in 2026 it made nothing instead of 9.4%.
+
+This is weaker evidence than the day trades had. The same rule missed one of five marks in the second study, on the same years, and passes now because that mark has changed. The second study promised another test in the summer of 2027, on prices that nobody has seen yet. That promise stands, and the live record will be that test: if the nights have lost money by then, they go.
+
+**23. Money that follows every market is missing elsewhere.** By itself this made 13.8% a year at the spreads that were quoted. In the desk it added 7.5 points a year since 2023, but cost 20.8 points up to 2022. The funds made money in those years too, so the damage came from what they held up: a trend ties up money for weeks, and it wasn't there when coins and day trades could have used it. The deepest fall didn't get smaller either.
+
+**24. Hiding from bear markets costs more than it saves.** Without coins while Bitcoin was under its 200-day average, the deepest fall was 30.6% instead of 38.4%. It would have turned the loss of 2022 into a gain, and it cost more than that in the years when coins rose: 13 points a year up to 2022. With an average of 250 days it cost return in both periods, so what little it gave after 2022 hangs on the choice of length.

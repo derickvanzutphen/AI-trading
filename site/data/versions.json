@@ -22,5 +22,13 @@
     "why": "The only one of six ideas in the second study that passed.",
     "annual": 0.669, "since2022": 0.265, "sharpe": 1.57, "fall": -0.384,
     "commit": "4547e483f94486e0e5b29aafcb6be4663064b61a"
+  },
+  {
+    "since": "2026-12-23T20:12:00Z",
+    "name": "Own the Nasdaq at night",
+    "change": "Money that is idle in the evening owns the Nasdaq-100 until the next morning, as long as the market is above its 200-day average.",
+    "why": "The only one of six ideas in the third study that passed. It had missed one of five marks in the second study, so its evidence is weaker.",
+    "annual": 0.797, "since2022": 0.337, "sharpe": 1.70, "fall": -0.347,
+    "commit": "f7d6928077e82137e0f90325d30d0e6aa4275c8f"
   }
 ]

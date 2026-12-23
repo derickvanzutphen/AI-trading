@@ -46,3 +46,4 @@ The model may spend 3.3 cents a day, so $5 lasts five months. When its money for
 | Take more or less risk | Change `crypto.volatility` in `src/config.ts` |
 | Give the AI more looks a day, or another model | Change `allowance` or `model` in `src/ai/settings.ts` |
 | Restart after the hard stop | Raise `run` by one in `src/config.ts` |
+| Change the rules | Add an entry to `site/data/versions.json` in the same commit. The website lists the change and measures the account from that moment. |
