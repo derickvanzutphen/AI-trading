@@ -62,15 +62,15 @@ Ideas that pass get the same risk as the other sources of profit, and the total 
 
 # Results
 
-Tested on 22 and 23 December 2026. Returns are per year.
+**One idea of the six joined the desk: borrowing for a few hours.** Tested on 22 and 23 December 2026. Returns are per year.
 
 | | Idea | To 2022 | Since 2023 | Sharpe ratio | Marks | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
 | 12 | React at once | −25.7 points | −5.6 points | | ✗ ✗ | Worse |
 | 13 | OctoBot's grid | −30.3% | −5.5% | −0.35 | ✗ ✗ ✗ ✗ ✗ | Dropped |
 | 13 | binance-trading-bot's trailing stop | −92.5% | −69.7% | −2.19 | ✗ ✗ ✗ ✗ ✗ | Dropped |
-| 14 | Day trade the busiest stocks | BUSY | | | | |
-| 15 | Get paid for other people's fear | FEAR | | | | |
+| 14 | Day trade the busiest stocks | −39.2% | −72.6% | −4.92 | ✗ ✗ ✗ ✗ ✗ | Dropped |
+| 15 | Get paid for other people's fear | 12.8% | 2.8% | 0.57 | ✓ ✓ ✓ ✓ ✗ | Dropped |
 | 16 | Own the Nasdaq at night | 22.5% | 21.0% | 1.16 | ✓ ✓ ✓ ✓ ✗ | Dropped |
 | 17 | Borrow for a few hours | +2.3 points | +1.3 points | | ✓ ✓ | **Joined the desk** |
 | 18 | Let an AI trade the news | | | | | Races the rules live |
@@ -78,6 +78,10 @@ Tested on 22 and 23 December 2026. Returns are per year.
 **12. Reacting faster made less.** With the same three coins and rules, checking every hour made 53.7% a year, every 15 minutes 40.8%, every 5 minutes 41.0% and every minute 39.4%. The deepest fall grew from 38% to 47%. The faster desk makes more trades, and many of them follow a jump that is gone an hour later.
 
 **13. The popular bots lose to fees.** The grid made 127,492 trades in eight years. Without costs it would have made 2.6% a year, and with them it lost 19.0% a year. The trailing stop made 15,271 trades and turned 2.1% a year without costs into a loss of 85.1%. Both have settings that a user can change, and both projects warn that profit isn't guaranteed. These are their rules with their own starting settings.
+
+**14. The busiest stocks are a great idea until the bill comes.** Before costs this made 84% a year, so the published result is no accident. But these stocks are at their wildest just after the opening bell, and half the spread that was quoted then was between 0.05% and 0.32%. A trade moves about 0.2% the right way on average and costs more than that to open and close. With 16 trades a day and borrowed money, the profit turns into a loss of 54% a year. It loses 20% a year without borrowing. Prices for $99 a month don't save it either: since August 2020 it lost 66% a year on them, and 74% on the free ones.
+
+**15. Fear pays, but not enough.** Betting against VIX futures made 9.1% a year at the spreads that were quoted. The small bets survived the evening of 5 February 2018 with a loss of 1.7%, but one day in March 2020 cost 23%, and the deepest fall was 40%. Since the start of 2024 it has lost money. It would have lowered the desk's Sharpe ratio in both periods, from 2.05 to 1.81 and from 1.01 to 0.97.
 
 **16. The night is real, but it missed a mark.** Owning TQQQ only at night made 21.8% a year at the spreads that were quoted, with a deepest fall of 22%. It hardly moves with crypto (0.12). Adding it would have raised the desk's Sharpe ratio since 2023 from 1.01 to 1.26, but it would have lowered the one to 2022 from 2.05 to 2.02. The fifth mark asks for both, so it stays out. It lost money in 2022 and 2026. It will be tested again in the summer of 2027, on prices that nobody has seen yet.
 
