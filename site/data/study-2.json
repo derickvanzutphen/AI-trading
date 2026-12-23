@@ -1,0 +1,135 @@
+{
+ "ideas": [
+  {
+   "idea": 12,
+   "name": "React at once",
+   "early": -0.2566,
+   "late": -0.05641,
+   "sharpe": null,
+   "marks": [
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 13,
+   "name": "Grid bot",
+   "early": -0.3032,
+   "late": -0.05453,
+   "sharpe": -0.349,
+   "marks": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 13,
+   "name": "Trailing stop bot",
+   "early": -0.9254,
+   "late": -0.6974,
+   "sharpe": -2.186,
+   "marks": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 14,
+   "name": "Day trade the busiest stocks",
+   "early": -0.3918,
+   "late": -0.7262,
+   "sharpe": -4.925,
+   "marks": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "passed": false,
+   "versions": 8,
+   "used": false
+  },
+  {
+   "idea": 15,
+   "name": "Get paid for fear",
+   "early": 0.1276,
+   "late": 0.02818,
+   "sharpe": 0.5741,
+   "marks": [
+    true,
+    true,
+    true,
+    true,
+    false,
+    true
+   ],
+   "passed": false,
+   "versions": 3,
+   "used": false
+  },
+  {
+   "idea": 16,
+   "name": "Own the Nasdaq at night",
+   "early": 0.2246,
+   "late": 0.2095,
+   "sharpe": 1.158,
+   "marks": [
+    true,
+    true,
+    true,
+    true,
+    false,
+    true
+   ],
+   "passed": false,
+   "versions": 4,
+   "used": false
+  },
+  {
+   "idea": 17,
+   "name": "Borrow for a few hours",
+   "early": 0.02311,
+   "late": 0.01286,
+   "sharpe": null,
+   "marks": [
+    true,
+    true
+   ],
+   "passed": true,
+   "versions": 1,
+   "used": true
+  }
+ ],
+ "desk": {
+  "before": {
+   "early": 1.022,
+   "late": 0.3455,
+   "volatility": 0.3686,
+   "fall": -0.3852,
+   "sharpe": 1.547
+  },
+  "after": {
+   "early": 1.045,
+   "late": 0.3584,
+   "volatility": 0.3708,
+   "fall": -0.3836,
+   "sharpe": 1.568
+  }
+ }
+}
