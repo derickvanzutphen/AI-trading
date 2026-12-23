@@ -35,7 +35,7 @@ const OVERVIEW: Readonly<Record<string, string>> = {
   "BTC/USD": "Bitcoin", "ETH/USD": "Ether", "SOL/USD": "Solana",
 };
 
-interface Plan { stop: number; goal: number | null; why: string }
+interface Plan { name: string; stop: number; goal: number | null; why: string }
 interface Alarm { symbol: string; above: number | null; below: number | null }
 type Args = Record<string, unknown>;
 
@@ -131,7 +131,7 @@ export class Trader {
     const plans = this.#plans();
     for (const p of positions) {
       if (!clock.open && !isCoin(p.name)) continue;
-      const { stop, goal } = plans[p.symbol] ?? { stop: STOP, goal: null };
+      const { stop, goal } = plans[p.symbol] ?? unplanned(p);
       const by = !ruling.size ? "limit" : p.gain <= -stop ? "stop" : goal !== null && p.gain >= goal ? "goal" : null;
       if (!by) continue;
       await this.#books.guard(now, `closing ${p.name}`, () => this.#inLine(async () => {
@@ -283,7 +283,8 @@ export class Trader {
       held = undefined;
     }
     const from = held?.value ?? 0;
-    const plan: Plan = { stop, goal: goal === null ? null : goal / 100, why };
+    const name = asset.name.replace(/ \/ US Dollar$| (Class [A-Z] )?(Common|Ordinary|Capital) (Stock|Shares?).*$/i, "");
+    const plan: Plan = { name, stop, goal: goal === null ? null : goal / 100, why };
     const plans = `Stop at -${(100 * stop).toFixed(1)}%${goal === null ? "" : `, goal at +${goal.toFixed(1)}%`}.`;
     let change = target - from;
     if (Math.abs(change) < SMALLEST * equity) {
@@ -308,7 +309,7 @@ export class Trader {
     this.#books.trade(now, { ...order!, side }, view.price, {
       pod: "ai", symbol: symbol!, weight, gain: Math.abs(to) < Math.abs(from / equity) ? held!.gain : null,
     });
-    entry.trades.push({ symbol: symbol!, from: from / equity, to, gain: null, why });
+    entry.trades.push({ symbol: symbol!, name, from: from / equity, to, gain: null, why });
     return `${symbol} is now ${pct(to)} of the account. ${plans}${
       order!.status === "filled" ? "" : ` The order is ${order!.status} and should fill soon.`}`;
   }
@@ -323,9 +324,9 @@ export class Trader {
     this.#books.trade(now, { ...order!, side: weight > 0 ? "sell" : "buy" }, seen, {
       pod: "ai", symbol: p.name, weight: Math.abs(weight), gain: p.gain,
     });
-    const { [p.symbol]: _, ...plans } = this.#plans();
+    const { [p.symbol]: plan = unplanned(p), ...plans } = this.#plans();
     this.#store.set("plans", plans);
-    return { symbol: p.name, from: weight, to: 0, gain: p.gain, why };
+    return { symbol: p.name, name: plan.name, from: weight, to: 0, gain: p.gain, why };
   }
 
   async #finish(now: number, args: Args, entry: Entry): Promise<string> {
@@ -423,7 +424,7 @@ export class Trader {
     const plans = this.#plans();
     const holdings = this.#store.get<Holding[]>("holdings") ?? [];
     return positions.map((p) => {
-      const { stop, goal, why } = plans[p.symbol] ?? { stop: STOP, goal: null, why: "" };
+      const { stop, goal, why } = plans[p.symbol] ?? unplanned(p);
       const since = holdings.find((h) => h.symbol === p.symbol)?.since;
       return `${p.name}: ${pct(p.value / equity)} of the account, ${pct(p.gain)}${since ? ` since ${stamp(since)}` : ""}, stop -${
         (100 * stop).toFixed(1)}%, ${goal === null ? "no goal" : `goal ${pct(goal)}`}. ${why}`;
@@ -447,12 +448,14 @@ export class Trader {
     const page = this.#books.page(now);
     return {
       ...page, title: settings.title, paused: this.#paused,
-      holdings: page.holdings.map((h) => ({ ...h, why: plans[h.symbol]?.why ?? "" })),
+      holdings: page.holdings.map((h) => ({ ...h, name: plans[h.symbol]?.name ?? h.symbol, why: plans[h.symbol]?.why ?? "" })),
       next: this.#store.get<number>("next"), spent: this.#store.get<number>("spent") ?? 0,
       diary: this.#store.diary(25),
     };
   }
 }
+
+const unplanned = (p: Position): Plan => ({ name: p.name, stop: STOP, goal: null, why: "" });
 
 const REASON: Record<Entry["by"], string> = {
   model: "by you", stop: "because it hit its stop", goal: "because it reached its goal",

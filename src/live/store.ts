@@ -34,7 +34,7 @@ export interface Entry {
   by: "model" | "stop" | "goal" | "limit";
   comment: string;
   /** Sizes are shares of the account, below zero for a bet on a fall. */
-  trades: { symbol: string; from: number; to: number; gain: number | null; why: string }[];
+  trades: { symbol: string; name: string; from: number; to: number; gain: number | null; why: string }[];
   /** Dollars paid for the model. */
   cost: number;
 }

@@ -258,9 +258,10 @@ export class Desk {
       const sent: { order: Order; value: number }[] = [];
       for (const { symbol, close, value: wanted } of planned) {
         const pod = this.#pod(symbol);
-        // Coins need settled money of the desk's own. A day trade may borrow until the close.
-        const value = side === "sell" ? wanted
-          : Math.min(wanted, 0.99 * (pod === "crypto" ? Math.min(cash, settled) : cash / this.#config.day.margin));
+        // Coins need settled money of the desk's own. A day trade may borrow until the close, with
+        // some room to spare, because Alpaca keeps a reserve for a price that moves.
+        const most = pod === "crypto" ? 0.99 * Math.min(cash, settled) : (0.96 * cash) / this.#config.day.margin;
+        const value = side === "sell" ? wanted : Math.min(wanted, most);
         if (side === "buy" && value < equity * SMALLEST) continue;
         try {
           const order = close ? await this.#alpaca.close(symbol)

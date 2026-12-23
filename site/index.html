@@ -15,7 +15,7 @@
 <body>
 <header class="band mast">
   <a href="./">Nightdesk</a>
-  <nav><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#limits">Risk limits</a><a href="#evidence">Evidence</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
+  <nav><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#ai" id="ai-link" hidden>Rules against AI</a><a href="#limits">Risk limits</a><a href="#evidence">Evidence</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
 </header>
 <main>
   <section class="band lead">
@@ -40,6 +40,19 @@
     <p class="intro">It trades Bitcoin, Ether, Solana and two funds that make three times the Nasdaq-100’s daily move, one up and one down. Choosing from thousands of single stocks did <a href="#ideas-title">worse in the tests</a>.</p>
     <div class="scroll"><table id="held" class="held"></table></div>
     <div id="why" class="why"></div>
+  </section>
+
+  <section class="band" id="ai" hidden>
+    <h2 id="ai-title">Rules against AI</h2>
+    <p class="intro">Next to the rules, an AI trades a fake account of its own. It reads the news, looks at charts and decides by itself what to buy, what to bet against and when to look again. It can’t be tested on the past, because a language model may remember what happened. This race is its test.</p>
+    <figure id="duel-figure">
+      <figcaption id="duel-title"></figcaption>
+      <div id="duel" class="chart" role="img" aria-labelledby="duel-title"></div>
+    </figure>
+    <div class="scroll"><table id="ai-held" class="held"></table></div>
+    <h3 class="gap">Its diary, in its own words</h3>
+    <ol id="diary" class="diary"></ol>
+    <p id="ai-note" class="note"></p>
   </section>
 
   <section class="band" id="limits">

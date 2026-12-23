@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 let latest = null;
 const DESK = "var(--desk)";
 const MARKET = "var(--market)";
+const AI = "var(--ai)";
 
 const percent = (x, digits = 0) => {
   const text = Math.abs(100 * x).toFixed(digits);
@@ -177,7 +178,7 @@ function showLimits(limits, state) {
     meter("Fall from the peak", -(risk?.drawdown ?? 0), limits.stop,
       `${now(`${percent(risk?.drawdown ?? 0, 1)} now.`)}At −${percent(limits.stop)} it sells everything and closes for good.`),
     meter("Money at work", invested, limits.gross,
-      `${now(`${percent(invested)} invested.`)}It never borrows, so 100% is the most.`),
+      `${now(`${percent(invested)} invested.`)}It holds nothing overnight with borrowed money. A day trade may borrow a third on top of idle cash until the close.`),
     meter("Biggest position", biggest, limits.single,
       `${now(`${percent(biggest)} now.`)}No single coin or fund may pass ${percent(limits.single)}.`),
   );
@@ -225,20 +226,22 @@ function showRace(state) {
   });
 }
 
+const what = (name, symbol) => el("div", { class: "what" }, el("b", {}, name), el("span", {}, ticker(symbol)));
+/** A share of the account with a bar. A bet on a fall has an outlined bar. */
+const share = (weight, widest, colour) => el("div", { class: "share" }, el("b", {}, percent(Math.abs(weight), 1)),
+  el("i", { style: `width:${(100 * Math.abs(weight)) / widest}%;${weight < 0 ? `border:2px solid ${colour}` : `background:${colour}`}` }));
+
 function showHoldings({ holdings, crypto, day }) {
   const cash = Math.max(0, 1 - holdings.reduce((sum, h) => sum + h.weight, 0));
   const invested = Math.round(100 * (1 - cash));
   $("holdings-title").textContent = invested < 2 ? "All in cash, waiting for a chance"
     : `${invested}% invested, ${100 - invested}% in cash`;
   const widest = Math.max(cash, ...holdings.map((h) => h.weight));
-  const share = (weight, colour) => el("div", { class: "share" },
-    el("b", {}, percent(weight, 1)), el("i", { style: `width:${(100 * weight) / widest}%;background:${colour}` }));
   fillTable($("held"), ["Holding", "Share of the account", "Gain or loss so far", "Held since"], [
     ...holdings.map((h) => [
-      el("div", { class: "what" }, el("b", {}, nameOf(h.symbol)), el("span", {}, ticker(h.symbol))),
-      share(h.weight, DESK), signed(h.gain), clock(h.since, { day: "numeric", month: "short" }),
+      what(nameOf(h.symbol), h.symbol), share(h.weight, widest, DESK), signed(h.gain), clock(h.since, { day: "numeric", month: "short" }),
     ]),
-    [el("b", {}, "Cash"), share(cash, "var(--quiet)"), "", ""],
+    [el("b", {}, "Cash"), share(cash, widest, "var(--quiet)"), "", ""],
   ]);
 
   const block = (title, rows, note) => el("div", {}, el("h3", {}, title),
@@ -272,6 +275,59 @@ function showTrades({ trades, totals }) {
       `${t.side === "buy" ? "Bought" : "Sold"} ${nameOf(t.symbol)}${t.status === "filled" ? "" : ` (${t.status.replaceAll("_", " ")})`}`,
       percent(t.weight, 1), t.gain === null ? "" : signed(t.gain), t.cost === null ? "" : percent(t.cost, 2),
     ]) : [["No trades yet", "", "", "", ""]]);
+}
+
+/** The AI's account next to the rules, from the first midnight at which both were open. */
+function showDuel(ai, rules) {
+  const { days, holdings, diary, risk } = ai;
+  $("ai").hidden = $("ai-link").hidden = false;
+  const both = days.map((d) => ({ ...d, rules: rules.days.find((r) => r.day === d.day) })).filter((d) => d.rules);
+  const racing = both.length > 1;
+  $("duel-figure").hidden = !racing;
+  if (racing) {
+    const own = both.map((d) => d.equity / both[0].equity - 1);
+    const theirs = both.map((d) => d.rules.equity / both[0].rules.equity - 1);
+    const lead = 100 * (own.at(-1) - theirs.at(-1));
+    $("ai-title").textContent = Math.abs(lead) < 0.05 ? "Rules against AI: level so far"
+      : `The ${lead > 0 ? "AI is" : "rules are"} ${plural(Math.abs(lead).toFixed(1), "point")} ahead of the ${lead > 0 ? "rules" : "AI"}`;
+    $("duel-title").textContent = `Gain or loss since ${date(both[1].day)}`;
+    lineChart($("duel"), {
+      labels: both,
+      lines: [
+        { name: "The rules", colour: DESK, main: true, values: theirs },
+        { name: "The AI", colour: AI, main: true, values: own },
+        { name: "S&P 500", colour: "var(--quiet)", values: growth(both, (d) => d.rules.benchmarks?.SPY) },
+      ],
+      tick: (v) => signed(v), value: (v) => signed(v, 2),
+      axis: (i) => date(both[i].day, { day: "numeric", month: "short" }), moment: (i) => date(both[i].day),
+    });
+  } else {
+    $("ai-title").textContent = "Rules against AI: the race starts at midnight UTC";
+  }
+
+  const widest = Math.max(...holdings.map((h) => Math.abs(h.weight)));
+  fillTable($("ai-held"), ["Its position", "Share of the account", "Gain or loss so far", "Its reason"], holdings.length ? holdings.map((h) => [
+    el("div", {}, what(h.name, h.symbol), h.weight < 0 ? "Betting on a fall" : ""), share(h.weight, widest, AI), signed(h.gain), h.why,
+  ]) : [["All in cash", "", "", ""]]);
+
+  const story = ({ name, from, to, gain }, by) => {
+    const size = `${percent(Math.abs(to))} of the account`;
+    if (!to) return `Closed ${name} with ${signed(gain)}${{ stop: ", because it hit its stop", goal: ", because it reached its goal", limit: ", because of the daily loss limit" }[by] ?? ""}.`;
+    if (!from) return to > 0 ? `Bought ${name} for ${size}.` : `Bet on a fall of ${name} with ${size}.`;
+    return `Changed ${name} from ${percent(Math.abs(from))} to ${size}.`;
+  };
+  $("diary").replaceChildren(...diary.slice(0, 8).map((e) => el("li", {}, el("time", {}, clock(e.at)), el("div", {},
+    ...(e.comment ? [el("p", {}, e.comment)] : []),
+    ...e.trades.map((t) => el("p", { class: "deed" }, el("b", {}, story(t, e.by)), t.why ? ` ${t.why}` : ""))))));
+  const cost = ai.spent.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  const trouble = ai.events.find((e) => Date.now() - e.at < 86_400_000);
+  $("ai-note").textContent = [
+    `The model is ${ai.title}. It has cost ${cost} so far.`,
+    risk.stopped ? "It hit its hard stop and holds only cash."
+      : risk.benched ? "It hit its daily loss limit and is in cash until midnight UTC."
+      : ai.next > Date.now() ? `It looks again at ${clock(ai.next, { timeStyle: "short" })} at the latest.` : "",
+    trouble ? `Latest trouble: ${trouble.text}.` : "",
+  ].join(" ");
 }
 
 function showLive(state) {
@@ -323,6 +379,8 @@ async function refresh() {
     if (state.heartbeat && state.start) {
       latest = state;
       showLive(state);
+      const ai = await read("api/ai");
+      if (ai.heartbeat && ai.start) showDuel(ai, state);
       return;
     }
     $("notice").textContent = "The desk isn’t trading yet. The results below are a backtest.";

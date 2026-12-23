@@ -14,6 +14,7 @@
   --desk: light-dark(#00769a, #1f97a8);
   --market: light-dark(#990f3d, #e8557f);
   --quiet: light-dark(#7a5c50, #a8887c);
+  --ai: light-dark(#6a3fc0, #9673ee);
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; min-width: 0; margin: 0; }
@@ -95,6 +96,15 @@ figcaption { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
 .track i.left { border-radius: 4px 0 0 4px; }
 .track b { position: absolute; top: 50%; translate: 0 -50%; padding-inline: 7px; font-size: 14px; line-height: 1; font-variant-numeric: tabular-nums; }
 
+#ai-held td:last-child { white-space: normal; width: 38%; }
+.diary { list-style: none; padding: 0; font-size: 16px; }
+.diary li { display: grid; grid-template-columns: 11em 1fr; gap: 4px 24px; padding-block: 14px; border-bottom: 1px solid var(--line); }
+.diary time { color: var(--soft); font-size: 15px; }
+.diary p { max-width: 68ch; }
+.diary p + p { margin-top: 6px; }
+.diary .deed { font-size: 15px; }
+.diary + .note { margin-top: 16px; }
+
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 9px 20px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -111,5 +121,6 @@ summary { cursor: pointer; font-weight: 600; min-height: 44px; padding-block: 10
   th, td { padding-right: 14px; font-size: 14px; }
   .pair { grid-template-columns: 6.4em 1fr; }
   .events time { display: block; }
+  .diary li { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
