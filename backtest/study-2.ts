@@ -16,8 +16,9 @@ import * as crypto from "./crypto.ts";
 import { dayPods, simulateDesk } from "./desk.ts";
 import { type Market, simulate } from "./engine.ts";
 import { bet, loadIndex } from "./fear.ts";
+import { nasdaqNights } from "./idle.ts";
 import {
-  add, annual, atRealCosts, byYear, compareWith, cut, describe, END, judge, percent, perYear, pods, realCosts, rows,
+  add, annual, atRealCosts, byYear, chosen, compareWith, cut, describe, END, judge, percent, perYear, pods, realCosts, rows,
   type Series, SPLIT, tally,
 } from "./judge.ts";
 import { type CoinMinutes, loadCoin } from "./minutes.ts";
@@ -28,7 +29,7 @@ const MINUTE = 60_000;
 /** The bot sells this many minutes before the close. */
 const EXIT = 5;
 const { bands, limits } = config;
-const only = new Set((process.argv[2] ?? "12,13,14,15,16,17").split(",").map(Number));
+const only = chosen([12, 13, 14, 15, 16, 17]);
 const calendar = await loadCalendar(END);
 const days = [...calendar.keys()];
 const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
@@ -277,25 +278,7 @@ if (only.has(15)) {
 
 if (only.has(16)) {
   const [signal, fund] = (await loadMinutes(["QQQ", "TQQQ"], END)).map((m) => sessions(m, calendar));
-  const held = new Map(fund!.map((s) => [s.day, s]));
-  const closes = signal!.map((s) => s.close.at(-1)!);
-  const run = (average: number, cost: (day: string) => number): Series => {
-    const out = { days: [] as string[], returns: [] as number[], exposure: [] as number[] };
-    for (let d = 260; d + 1 < signal!.length; d++) {
-      const s = signal![d]!;
-      const price = s.close[s.length - EXIT - 1]!;
-      const [today, next] = [held.get(s.day)!, held.get(signal![d + 1]!.day)!];
-      const recent = [...closes.slice(d - 20, d), price];
-      const daily = std(recent.slice(1).map((c, i) => c / recent[i]! - 1));
-      const on = !average || price > (mean(closes.slice(d - average + 1, d)) * (average - 1) + price) / average;
-      const weight = on ? Math.min(1, 0.02 / 3 / daily) : 0;
-      const move = next.close[EXIT]! / today.close[today.length - EXIT]!;
-      out.days.push(next.day);
-      out.returns.push(weight * (move * (1 - cost(next.day)) - 1 - cost(s.day)));
-      out.exposure.push(weight);
-    }
-    return out;
-  };
+  const run = (average: number, cost: (day: string) => number) => nasdaqNights(signal!, fund!, average, cost);
   const main = run(200, () => 0.0003);
   judge("16 Own the Nasdaq at night", main, run(200, () => 0.0006), [run(150, () => 0.0003), run(250, () => 0.0003)]);
   byYear(main);

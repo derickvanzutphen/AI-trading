@@ -16,6 +16,7 @@
     "trials": "node backtest/trials.ts",
     "study": "node --max-old-space-size=6000 backtest/study.ts",
     "study-2": "node --max-old-space-size=6000 backtest/study-2.ts",
+    "study-3": "node --max-old-space-size=6000 backtest/study-3.ts",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },

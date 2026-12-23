@@ -10,6 +10,14 @@ export const END = "2026-11-30";
 export const SPLIT = "2023";
 const DAY = 86_400_000;
 
+/** The ideas to test: all of a study's, or those of them that are named on the command line. */
+export function chosen(all: readonly number[]): Set<number> {
+  const asked = process.argv[2]?.split(",").map(Number) ?? all;
+  const only = new Set(all.filter((i) => asked.includes(i)));
+  if (!only.size) process.exit();
+  return only;
+}
+
 export interface Series { days: string[]; returns: number[]; exposure?: number[] }
 
 /** One line of the table on the website. */
@@ -110,7 +118,8 @@ export function add(row: Omit<Row, "versions" | "used">, repeats = 0) {
   tally.versions = 0;
 }
 
-export function judge(name: string, main: Series, doubled: Series, near: Series[]) {
+/** `fifth` answers the fifth mark, where a study asks something else than the first two did. */
+export function judge(name: string, main: Series, doubled: Series, near: Series[], fifth?: () => boolean) {
   describe(name, main);
   describe("  at double costs", doubled);
   near.forEach((s, i) => { describe(`  main setting ${i ? "larger" : "smaller"}`, s); });
@@ -126,10 +135,10 @@ export function judge(name: string, main: Series, doubled: Series, near: Series[
   const other = new Map(main.days.map((d, i) => [d, main.returns[i]!]));
   const marks = [
     gains.every((g) => g > 0), s(main) >= 0.5, annual(doubled) > 0,
-    near.every((n) => s(n) >= s(main) / 2), better.every(([a, b]) => b > a),
+    near.every((n) => s(n) >= s(main) / 2), fifth ? fifth() : better.every(([a, b]) => b > a),
   ];
   console.log("  marks", marks.map((m, i) => `${i + 1}:${m ? "pass" : "FAIL"}`).join(" "),
-    "| desk Sharpe with it", better.map(([a, b]) => `${a.toFixed(2)} to ${b.toFixed(2)}`).join(", then "),
+    "| desk Sharpe with it at equal risk", better.map(([a, b]) => `${a.toFixed(2)} to ${b.toFixed(2)}`).join(", then "),
     "| correlation with crypto", correlation(cut(desk, aligned.days[0]!, "2027").returns, aligned.days.map((d) => other.get(d) ?? 0)).toFixed(2), "\n");
   const idea = Number(name.split(" ")[0]);
   // Doubling the costs isn't another version.

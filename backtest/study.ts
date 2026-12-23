@@ -3,10 +3,10 @@
 import { writeFile } from "node:fs/promises";
 import { config } from "../src/config.ts";
 import { correlation } from "../src/core/analysis.ts";
-import { type CryptoRules, flat, outlook, step, weigh } from "../src/core/crypto.ts";
+import { flat, outlook, step } from "../src/core/crypto.ts";
 import type { Bar, Side } from "../src/core/intraday.ts";
 import { mean, median, sharpe, std, summarise } from "../src/core/stats.ts";
-import { type Leg, signal as share } from "../src/core/trend.ts";
+import { signal as share } from "../src/core/trend.ts";
 import { newYorkTime } from "../src/live/alpaca.ts";
 import {
   listings, loadCalendar, loadDaily, loadLiveBars, loadMinutes, loadTable, type Session, sessions,
@@ -15,8 +15,9 @@ import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
 import { type DayResult, dayTrade, firstOf, madeUpFunds, realFunds } from "./daytrade.ts";
 import { type Market, simulate, type Strategy } from "./engine.ts";
+import { everyMarket, MARKETS } from "./idle.ts";
 import {
-  add, annual, atRealCosts, byYear, compareWith, cut, describe, END, judge, percent, perYear, pods, realCosts, rows,
+  add, annual, atRealCosts, byYear, chosen, compareWith, cut, describe, END, judge, percent, perYear, pods, realCosts, rows,
   type Series, SPLIT, tally,
 } from "./judge.ts";
 import { type CoinMinutes, loadCoin, usSessions } from "./minutes.ts";
@@ -28,7 +29,7 @@ const MINUTE = 60_000;
 const DAY = 1440 * MINUTE;
 const { bands, limits } = config;
 
-const only = new Set((process.argv[2] ?? "1,2,3,4,5,6,7,8,9,10,11").split(",").map(Number));
+const only = chosen([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 const calendar = await loadCalendar(END);
 const COINS = config.crypto.pairs.map((p) => p.replace("/USD", ""));
 const hourly = await loadHourly(COINS, "2018-01", "2026-11");
@@ -250,37 +251,10 @@ if (only.has(6)) {
 }
 
 if (only.has(7)) {
-  const PAIRS = [["QQQ", "TQQQ", 0.0003], ["IWM", "TNA", 0.0003], ["SOXX", "SOXL", 0.0003], ["XLE", "ERX", 0.0008],
-    ["EEM", "EDC", 0.0008], ["FXI", "YINN", 0.0008], ["TLT", "TMF", 0.0008], ["GLD", "UGL", 0.0008],
-    ["SLV", "AGQ", 0.0008], ["USO", "UCO", 0.0008], ["UNG", "BOIL", 0.0008]] as const;
-  const daily = await loadDaily(PAIRS.flatMap((pair) => pair.slice(0, 2) as string[]), END);
-  const days = [...daily.get("QQQ")!.keys()];
-  const filled = (symbol: string) => {
-    let last = NaN;
-    return days.map((d) => (last = daily.get(symbol)!.get(d) ?? last));
-  };
-  const signals = PAIRS.map(([s]) => filled(s));
-  const every = (scale: number, multiple = 1, chosen = PAIRS.map((_, i) => i)): Series => {
-    const rules: CryptoRules = {
-      ...config.crypto, lookbacks: config.crypto.lookbacks.map((n) => Math.round(n * scale)),
-      // The shared code counts 365 days in a year. Funds trade on 252.
-      volatility: config.crypto.volatility * Math.sqrt(365 / 252),
-    };
-    const market: Market = {
-      symbols: chosen.map((i) => PAIRS[i]![1]), time: days.map((d) => newYorkTime(d, "16:00")),
-      price: chosen.map((i) => Float64Array.from(filled(PAIRS[i]![1]))), cost: chosen.map((i) => PAIRS[i]![2] * multiple),
-    };
-    let legs: Leg[][] = chosen.map(() => flat(rules));
-    return simulate(market, (t) => {
-      const views = chosen.map((i) => outlook(signals[i]!.slice(Math.max(0, t - 460), t), rules));
-      // Size by the fund that is held, not by the index it follows.
-      const sizes = market.price.map((p) => outlook(Array.from(p.subarray(Math.max(0, t - 100), t)), rules));
-      legs = legs.map((l, i) => step(l, views[i]!, signals[chosen[i]!]![t]!));
-      return weigh(legs.map((l, i) => ({ legs: l, view: sizes[i]! })), rules);
-    }, { from: 360, bands });
-  };
-  for (const i of PAIRS.keys()) describe(`7 alone: ${PAIRS[i]![1]}`, every(1, 1, [i]));
-  judge("7 One rule, every market", every(1), every(1, 2), [every(0.75), every(1.25)]);
+  const daily = await loadDaily(MARKETS.flatMap((pair) => pair.slice(0, 2) as string[]), END);
+  for (const i of MARKETS.keys()) describe(`7 alone: ${MARKETS[i]![1]}`, everyMarket(daily, { only: [i] }));
+  judge("7 One rule, every market", everyMarket(daily), everyMarket(daily, { cost: (i) => 2 * MARKETS[i]![2] }),
+    [everyMarket(daily, { scale: 0.75 }), everyMarket(daily, { scale: 1.25 })]);
 }
 
 if (only.has(8)) {

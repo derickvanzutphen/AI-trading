@@ -15,6 +15,10 @@ export interface Pod {
   exposure?: number[];
   /** Holds nothing overnight, and only uses money that the rest of the desk leaves idle. */
   intraday?: boolean;
+  /** Buys at the close and sells the next morning, on the day that its return is written down for. */
+  night?: boolean;
+  /** Who gets money first. The coins are 0, and a later number only gets what the earlier ones leave idle. */
+  turn?: number;
 }
 
 const HOUR = 3_600_000;
@@ -23,30 +27,35 @@ const FROM = 365 * 24;
 /**
  * Adds finished pods to the crypto market as funds of their own. Their trading costs are already
  * inside their returns. A pod trades at the US close. An intraday pod gets its money at 10:00 and
- * gives it back at the close. That money can't buy coins until `settled` on the next trading day.
+ * gives it back at the close, and a night pod does the opposite. That money can't buy coins until
+ * `settled` on the next trading day.
  */
 export function together(
   hourly: Hourly, pods: readonly Pod[], shares: readonly number[], calendar: ReadonlyMap<string, number>,
-  settled = "09:00",
+  { settled = "09:00", trend = crypto.trend(hourly, config.crypto) } = {},
 ): Result {
   const base = crypto.market(hourly);
-  const trend = crypto.trend(hourly, config.crypto);
   const step = (day: string, time: string) => (newYorkTime(day, time) - base.time[0]!) / HOUR;
   const at = (pod: Pod, time: (day: string) => string) =>
     new Map(pod.days.map((day, i) => [step(day, time(day)), i]));
   const close = (day: string) => (calendar.get(day) === 210 ? "13:00" : "16:00");
-  const closes = pods.map((p) => at(p, close));
   const sessions = [...calendar.keys()];
-  const settles = new Map(sessions.map((day, i) =>
-    [step(day, close(day)), sessions[i + 1] ? step(sessions[i + 1]!, settled) : Infinity]));
-  const opens = pods.map((p) => (p.intraday ? at(p, () => "10:00") : new Map<number, number>()));
+  const before = new Map(sessions.map((day, i) => [day, sessions[i - 1]]));
+  const settles = new Map(sessions.flatMap((day, i) => {
+    const until = sessions[i + 1] ? step(sessions[i + 1]!, settled) : Infinity;
+    return [[step(day, "10:00"), until], [step(day, close(day)), until]];
+  }));
+  const evenings = pods.map((p) => (p.night
+    ? new Map(p.days.flatMap((day, i) => (before.get(day) ? [[step(before.get(day)!, close(before.get(day)!)), i] as const] : [])))
+    : at(p, close)));
+  const mornings = pods.map((p) => (p.intraday || p.night ? at(p, () => "10:00") : new Map<number, number>()));
   const used = (pod: Pod, i: number) => pod.exposure?.[i] ?? 1;
   const prices = pods.map((pod, k) => {
     let value = 1;
     return Float64Array.from(base.time, (_, t) => {
-      const i = closes[k]!.get(t);
+      const i = (pod.night ? mornings : evenings)[k]!.get(t);
       if (i !== undefined) {
-        const invested = pod.intraday || !i ? used(pod, i) : Math.max(used(pod, i), used(pod, i - 1));
+        const invested = pod.intraday || pod.night || !i ? used(pod, i) : Math.max(used(pod, i), used(pod, i - 1));
         if (invested > 0) value *= 1 + pod.returns[i]! / invested;
       }
       return value;
@@ -56,22 +65,25 @@ export function together(
   return simulate({
     symbols: [...base.symbols, ...pods.map((p) => p.name)], time: base.time,
     price: [...base.price, ...prices], cost: [...base.cost, ...pods.map(() => 0)],
-    open: (symbol, t) => symbol < coins || closes[symbol - coins]!.has(t) || opens[symbol - coins]!.has(t),
+    open: (symbol, t) => symbol < coins || evenings[symbol - coins]!.has(t) || mornings[symbol - coins]!.has(t),
     settled: (symbol, t) => (symbol < coins ? t : settles.get(t) ?? t),
     strict: (symbol) => symbol < coins,
   }, (t, price) => [
     ...trend(t, price.slice(0, coins)).map((w) =>
       w === null ? null : Math.min(config.limits.single, w * shares[0]!)),
     ...pods.map((pod, k) => {
-      const [open, close] = [opens[k]!.get(t), closes[k]!.get(t)];
-      if (open !== undefined) return Math.min(config.limits.single, shares[k + 1]! * used(pod, open));
-      if (close === undefined) return null;
-      return pod.intraday ? 0 : shares[k + 1]! * used(pod, close);
+      const [morning, evening] = [mornings[k]!.get(t), evenings[k]!.get(t)];
+      const start = pod.intraday ? morning : evening;
+      if (start === undefined) return morning === undefined && evening === undefined ? null : 0;
+      return Math.min(pod.intraday || pod.night ? config.limits.single : 1, shares[k + 1]! * used(pod, start));
     }),
     // The limit on one position is for single coins and funds. A pod of stocks holds many things.
   ], {
     from: FROM, bands: config.bands, limits: { ...config.limits, single: 1 },
-    turn: (symbol) => Number(pods.some((p) => p.intraday && p.name === symbol)),
+    turn: (symbol) => {
+      const pod = pods.find((p) => p.name === symbol);
+      return pod?.turn ?? Number(pod?.intraday ?? false);
+    },
   });
 }
 
