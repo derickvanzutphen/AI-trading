@@ -15,6 +15,7 @@ import { loadHourly } from "./binance.ts";
 import * as crypto from "./crypto.ts";
 import { END, simulateDesk } from "./desk.ts";
 import { type Result, simulate } from "./engine.ts";
+import { behaviour, holding } from "./holding.ts";
 
 const FROM = 365 * 24;
 const RECENT = "2022";
@@ -24,6 +25,7 @@ const { desk, parts } = await simulateDesk();
 const coins = config.crypto.pairs.length;
 const btc = await loadHourly(["BTC"], "2018-01", END.slice(0, 7));
 const bitcoin = simulate(crypto.market(btc), crypto.hold(btc), { from: FROM, bands });
+const own = await loadHourly(config.crypto.pairs.map((p) => p.replace("/USD", "")), "2018-01", END.slice(0, 7));
 const index = (await loadDaily(["SPY"], END)).get("SPY")!;
 /** The S&P 500 with dividends, flat on days without trading. */
 const stocks = (() => {
@@ -77,6 +79,9 @@ const output = {
   desk: { ...describe(desk), invested: desk.invested },
   withoutBestDays: describe({ days: desk.days, returns: desk.returns.map((r) => (r >= best ? 0 : r)) }).annual,
   bitcoin: describe(bitcoin), stocks: describe(spy),
+  /** The same three coins, bought in equal parts and left alone, from each of the two starting dates. */
+  holding: { all: describe(holding(own, desk.days[0]!)), since2022: describe(holding(own, `${RECENT}-01-01`)) },
+  behaviour: { ...behaviour(own, FROM), invested: parts[0]!.result.invested, ordersPerYear: parts[0]!.result.trades },
   since2022: {
     desk: describe(recent), bitcoin: describe(since(bitcoin, RECENT)), stocks: describe(since(spy, RECENT)),
   },

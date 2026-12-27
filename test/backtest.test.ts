@@ -6,6 +6,7 @@ import { type Market, simulate } from "../backtest/engine.ts";
 import { predict, train } from "../backtest/gbdt.ts";
 import { halfHours, sessions } from "../backtest/alpaca.ts";
 import { dayTrade, madeUpFunds } from "../backtest/daytrade.ts";
+import { behaviour, holding } from "../backtest/holding.ts";
 import { config } from "../src/config.ts";
 import { prepare } from "../src/core/daytrade.ts";
 import { random } from "../src/core/random.ts";
@@ -112,4 +113,23 @@ test("half-hour bars carry the volume-weighted price and survive missing minutes
   assert.deepEqual(bars[0], { day: "2022-01-08", mark: "10:00", open: 10, close: 11, vwap: 10.875, volume: 400 });
   assert.deepEqual(bars[1], { day: "2022-01-08", mark: "10:30", open: 11, close: 20, vwap: 20, volume: 100 });
   assert.deepEqual(bars[6], { day: "2022-01-08", mark: "13:00", open: 20, close: 20, vwap: 20, volume: 0 });
+});
+
+test("holding buys each coin once, and waits in cash for one that isn't listed yet", () => {
+  const data = walk(10, 1);
+  data.close[1]!.fill(NaN, 0, 5 * 24);
+  const { days, returns } = holding(data, "2020-01-01");
+  const [a, b] = data.close as [Float64Array, Float64Array];
+  const end = a.length - 1;
+  const worth = (0.5 / (a[0]! * 1.0027)) * a[end]! + (0.5 / (b[5 * 24]! * 1.0027)) * b[end]!;
+  assert.equal(days.length, 10);
+  assert.ok(Math.abs(compound(returns).at(-1)! - worth) < 1e-9);
+});
+
+test("the trend rules count each time they get out of a coin", () => {
+  const data = walk(700, 2, ["BTC", "ETH", "SOL"]);
+  const seen = behaviour(data, 365 * 24);
+  assert.ok(seen.exitsPerYear > 0);
+  assert.ok(seen.medianDays > 0 && seen.longestDays >= seen.medianDays);
+  assert.ok(seen.noCoins > 0 && seen.noCoins < 1);
 });
