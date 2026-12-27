@@ -1,7 +1,7 @@
 /**
  * A dress rehearsal: both desks in real time on Alpaca's real data, each with a pretend account.
  * Only reads ever reach Alpaca. Orders fill here, at the price that Alpaca shows. The language model
- * is a script that uses every tool, and digits are hidden, because prices can't be republished.
+ * is a script that uses every tool. What it reads isn't printed, because Alpaca's data can't be republished.
  */
 
 import { type Message, Model } from "../src/ai/model.ts";
@@ -18,7 +18,6 @@ const until = Date.now() + 60_000 * Number(process.argv[2] ?? 60);
 const [key, secret] = ["ALPACA_KEY_ID", "ALPACA_SECRET_KEY"].map((k) => process.env[k]!.trim());
 const market = new Alpaca(key!, secret!);
 const time = (at: number) => new Date(at).toISOString().slice(11, 19);
-const hide = (text: string) => text.replace(/\d/g, "#");
 
 /** A `fetch` that answers for an account of its own and passes every other read on to Alpaca. */
 function pretend(owner: string) {
@@ -94,7 +93,8 @@ let asked = 0;
 const actor: typeof fetch = async (_url, init) => {
   const { messages } = JSON.parse(String(init?.body)) as { messages: Message[] };
   const told = messages.slice(messages.findLastIndex((m) => m.role === "assistant") + 1).filter((m) => m.role !== "system");
-  for (const m of told) console.log(hide(m.content!).replace(/^/gm, "    "));
+  // Only the size: what the model reads holds headlines and prices, and workflow logs can be public.
+  for (const m of told) console.log(`    the model was told ${m.content!.length} characters`);
   const open = messages[1]!.content!.includes("market is open");
   const calls = script[asked++ % script.length]!(open);
   return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: null, tool_calls: calls.map(([name, args], i) => ({
