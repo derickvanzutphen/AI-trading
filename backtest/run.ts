@@ -71,6 +71,7 @@ const tried = trials.filter((t) => !REPEATS.test(t.name)).length + ideas.reduce(
 const weekly = <T>(x: readonly T[]) => x.filter((_, i) => i % 7 === 6);
 const curve = (r: Daily) => weekly(compound(r.returns)).map((v) => Number(v.toFixed(3)));
 
+const held = holding(own, desk.days[0]!);
 const best = [...desk.returns].sort((a, b) => b - a)[9]!;
 const recent = since(desk, RECENT);
 const output = {
@@ -80,7 +81,7 @@ const output = {
   withoutBestDays: describe({ days: desk.days, returns: desk.returns.map((r) => (r >= best ? 0 : r)) }).annual,
   bitcoin: describe(bitcoin), stocks: describe(spy),
   /** The same three coins, bought in equal parts and left alone, from each of the two starting dates. */
-  holding: { all: describe(holding(own, desk.days[0]!)), since2022: describe(holding(own, `${RECENT}-01-01`)) },
+  holding: { all: describe(held), since2022: describe(holding(own, `${RECENT}-01-01`)) },
   behaviour: { ...behaviour(own, FROM), invested: parts[0]!.result.invested, ordersPerYear: parts[0]!.result.trades },
   since2022: {
     desk: describe(recent), bitcoin: describe(since(bitcoin, RECENT)), stocks: describe(since(spy, RECENT)),
@@ -101,7 +102,7 @@ const output = {
       name, weights: [...desk.mix.values()].map((w) => (k ? w[coins + k - 1]! : sum(w.slice(0, coins)))),
     })),
   },
-  curve: { days: weekly(desk.days), desk: curve(desk), bitcoin: curve(bitcoin), stocks: curve(spy) },
+  curve: { days: weekly(desk.days), desk: curve(desk), bitcoin: curve(bitcoin), stocks: curve(spy), holding: curve(held) },
   risk: {
     day95: tailRisk(desk.returns, 0.95), day99: tailRisk(desk.returns, 0.99),
     correlation: { bitcoin: correlation(desk.returns, bitcoin.returns), stocks: correlation(desk.returns, spy.returns) },
