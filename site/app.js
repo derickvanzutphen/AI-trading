@@ -1,170 +1,64 @@
-import { el, fillTable, lineChart, pairedBars } from "./chart.js";
+/** The front page: the live desk, and how its rules compare with just holding. */
 
-const $ = (id) => document.getElementById(id);
+import { el, fillTable, lineChart } from "./chart.js";
+import {
+  $, AI, clock, date, DESK, dollars, MARKET, nameOf, percent, plural, QUIET, read, share, signed, ticker,
+} from "./format.js";
+
 /** The desk's last answer, once there is one. */
 let latest = null;
-const DESK = "var(--desk)";
-const MARKET = "var(--market)";
-const AI = "var(--ai)";
 
-const percent = (x, digits = 0) => {
-  const text = Math.abs(100 * x).toFixed(digits);
-  return `${x < 0 && Number(text) ? "−" : ""}${text}%`;
-};
-const signed = (x, digits = 1) =>
-  (x > 0 && Number((100 * x).toFixed(digits)) ? "+" : "") + percent(x, digits);
-const date = (iso, options = { day: "numeric", month: "long", year: "numeric" }) =>
-  new Date(`${iso}T12:00Z`).toLocaleDateString("en-GB", { ...options, timeZone: "UTC" });
-const clock = (ms, options = { dateStyle: "medium", timeStyle: "short" }) =>
-  new Date(ms).toLocaleString("en-GB", options);
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-/** What a symbol stands for, and how to write it. Coins trade as pairs with the dollar. */
-const NAMES = {
-  BTC: "Bitcoin", ETH: "Ether", SOL: "Solana", QQQ: "Nasdaq-100",
-  TQQQ: "Nasdaq-100, 3× up", SQQQ: "Nasdaq-100, 3× down",
-};
-const ticker = (symbol) => symbol.replace(/\/?USD$/, "");
-const nameOf = (symbol) => NAMES[ticker(symbol)] ?? ticker(symbol);
-const dollars = (x) => x.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+/** The crypto rules next to simply holding the same coins. */
+function showProof(b) {
+  const rules = b.pods[0];
+  const held = b.holding.all;
+  const { behaviour: does } = b;
+  const gentler = rules.maxDrawdown > held.maxDrawdown;
+  const more = rules.annual > held.annual;
+  $("proof-title").textContent = more
+    ? `The coin rules made more than holding the coins, ${gentler ? "and fell less" : "but fell further"}`
+    : gentler ? "Holding the coins made more, but fell much further" : "Holding the coins did better";
+  $("proof-story").textContent =
+    `In the backtest the rules got out of a coin completely about ${Math.round(does.exitsPerYear)} times a year. Half of those trips ended within ${
+      plural(Math.round(does.medianDays), "day")}, which is how a trend that fails gets cut, and the longest ran ${
+      plural(Math.round(does.longestDays), "day")}. It owned no coins at all ${percent(does.noCoins)} of the time.`;
+  const whole = b.desk;
+  const row = (label, pick, format = percent) => [label, ...[rules, held, whole, b.stocks].map((r, i) => format(pick(r, i)))];
+  fillTable($("compare"), ["On past prices, after costs", "Coin rules", "Holding the same coins", "Whole desk", "S&P 500"], [
+    row("Return a year", (r) => r.annual),
+    row("Return a year since 2022", (_, i) => [rules.since2022, b.holding.since2022.annual, b.since2022.desk.annual, b.since2022.stocks.annual][i]),
+    row("Deepest fall", (r) => r.maxDrawdown, (v) => percent(-v)),
+    row("Worst day", (r) => r.worstDay, (v) => percent(-v)),
+  ]);
+  const { months, pods } = b.mix;
+  const month = (i) => date(`${months[i]}-15`, { month: "short", year: "numeric" });
+  lineChart($("invested"), {
+    labels: months,
+    lines: [{ name: "In coins", colour: DESK, main: true, values: pods[0].weights }],
+    tick: percent, value: (v) => percent(v), axis: month, moment: month,
+  });
+}
 
-// The backtest and the risk report
-
-function showEvidence(b, trials) {
-  const { desk, bitcoin, stocks, since2022: recent } = b;
-  $("evidence-title").textContent =
-    `${percent(desk.annual)} a year since 2019, but only ${percent(recent.desk.annual)} since 2022`;
-  $("story").textContent =
-    `On real prices from ${date(b.from, { month: "long", year: "numeric" })} to ${
-      date(b.to, { month: "long", year: "numeric" })}, today’s rules made ${percent(desk.annual)} a year after costs. ` +
-    `Holding Bitcoin made ${percent(bitcoin.annual)}, and the S&P 500 ${percent(stocks.annual)}. The deepest fall was ${
-      percent(-desk.maxDrawdown)}, against ${percent(-bitcoin.maxDrawdown)} for Bitcoin.`;
+function showGrowth(b) {
+  const { desk, since2022: recent } = b;
+  $("score").textContent = `${percent(desk.annual)} a year`;
+  $("score-note").textContent = `${date(b.from, { month: "long", year: "numeric" })} to ${
+    date(b.to, { month: "long", year: "numeric" })}, after costs. Since 2022 it is ${percent(recent.desk.annual)} a year. The deepest fall was ${
+    percent(-desk.maxDrawdown)}.`;
   $("doubt").textContent =
-    `Most of that came from the crypto boom of 2020 and 2021. About ${percent(1 - desk.positiveMonths)} of months lost money, ` +
-    `and without its ten best days the desk would have made ${percent(b.withoutBestDays)} a year. ` +
-    "Solana was also picked knowing that it had survived, which flatters the result.";
-  const { days, desk: ours, bitcoin: theirs, stocks: index } = b.curve;
+    `Read this with care. Most of the profit came from the crypto boom of 2020 and 2021. About ${percent(1 - desk.positiveMonths)} of months lost money, ` +
+    `and without its ten best days the desk would have made ${percent(b.withoutBestDays)} a year. Solana was also picked knowing that it had survived, which flatters the result.`;
+  const { days, desk: ours, holding, stocks } = b.curve;
   lineChart($("growth"), {
     labels: days, log: true,
     lines: [
       { name: "Nightdesk", values: ours, colour: DESK, main: true },
-      { name: "Bitcoin", values: theirs, colour: MARKET },
-      { name: "S&P 500", values: index, colour: "var(--quiet)" },
+      { name: "Holding coins", values: holding, colour: MARKET },
+      { name: "S&P 500", values: stocks, colour: QUIET },
     ],
     tick: (v) => `$${v}`, value: (v) => `$${v.toFixed(2)}`,
     axis: (i) => date(days[i], { month: "short", year: "numeric" }), moment: (i) => date(days[i]),
   });
-  const years = Object.keys(b.years);
-  fillTable($("years"), ["", ...years], [
-    ["Nightdesk", ...years.map((y) => signed(b.years[y].desk, 0))],
-    ["Bitcoin", ...years.map((y) => signed(b.years[y].bitcoin, 0))],
-    ["S&P 500", ...years.map((y) => signed(b.years[y].stocks, 0))],
-  ]);
-
-  const podName = (name) => ({ crypto: "Crypto trends", QQQ: "Nasdaq by day", night: "Nasdaq at night" })[name] ?? name;
-  fillTable($("pods"), ["Source of profit", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall", "Worst day", "Correlation with crypto trends"], [
-    ...b.pods.map((p, i) => [podName(p.name), percent(p.annual), percent(p.since2022), p.sharpe.toFixed(2),
-      percent(-p.maxDrawdown), percent(-p.worstDay), i ? p.correlation.toFixed(2).replace("-", "−") : ""]),
-    [el("b", {}, "The whole desk"), percent(desk.annual), percent(recent.desk.annual), desk.sharpe.toFixed(2),
-      percent(-desk.maxDrawdown), percent(-desk.worstDay), ""],
-  ]);
-
-  const { months, pods } = b.mix;
-  lineChart($("mix"), {
-    labels: months, stacked: true,
-    lines: pods.map((p, i) => ({ name: podName(p.name), values: p.weights, colour: `var(--part-${i + 1})` })),
-    tick: percent, value: (v) => percent(v),
-    axis: (i) => date(`${months[i]}-15`, { month: "short", year: "numeric" }),
-    moment: (i) => date(`${months[i]}-15`, { month: "long", year: "numeric" }),
-  });
-
-  const size = (t) => t.name.match(/\d+%/)[0];
-  const levels = trials.filter((t) => t.group === "Risk level" && ["50%", "100%", "200%", "400%"].includes(size(t)));
-  const [, used, , top] = levels;
-  $("risk-story").textContent =
-    `Taking four times the risk in crypto barely raised the return over the full history, from ${percent(used.annual)} to ${
-      percent(top.annual)} a year. Since 2022 it turned ${percent(used.since2022)} a year into ${
-      percent(top.since2022)}, and the deepest fall grew from ${percent(-used.drawdown)} to ${percent(-top.drawdown)}.`;
-  pairedBars($("dial"), {
-    series: [
-      { name: "Return a year", colour: DESK }, { name: "Return a year since 2022", colour: "var(--quiet)" },
-      { name: "Deepest fall", colour: MARKET },
-    ],
-    groups: levels.map((t) => ({ name: size(t), values: [t.annual, t.since2022, t.drawdown] })),
-    format: (v) => percent(v),
-  });
-
-  const fast = trials.filter((t) => t.group === "Day trading crypto");
-  const free = fast.filter((t) => t.name.endsWith("no costs"));
-  const paid = free.map((t) => fast.find((p) =>
-    p !== t && p.name.split(", ").slice(0, -1).join() === t.name.split(", ").slice(0, -1).join()));
-  $("cost-story").textContent =
-    `Fast trading on Bitcoin and Ether looks brilliant until you pay for it. The first strategy here makes ${
-      percent(free[0].annual)} a year with free trades. It trades about ${
-      Math.round(free[0].trades / 365)} times a day, and Alpaca’s fee and spread take 0.27% each time. After that it loses ${
-      percent(-paid[0].annual)} a year.`;
-  pairedBars($("costs"), {
-    series: [{ name: "If trades were free", colour: "var(--quiet)" }, { name: "After real costs", colour: MARKET }],
-    groups: free.map((t, i) => ({
-      name: t.name.replace(", no costs", "").replace("Day trading, ", "Noise area, ").replace("x noise area", "x"),
-      values: [t.annual, paid[i].annual],
-    })),
-    format: (v) => signed(v, 0),
-  });
-
-  const { futures: f, futuresSince2022: g, day95, day99 } = b.risk;
-  $("future-story").textContent =
-    `Reshuffling history into 5,000 possible years gives a losing year ${percent(f.loses)} of the time, or ${
-      percent(g.loses)} if the future looks like the years since 2022. One day in 20 loses ${
-      percent(day95.valueAtRisk, 1)} or more. One day in 100 loses ${percent(day99.valueAtRisk, 1)} or more.`;
-  fillTable($("falls"), ["Chance within a year of a fall of", "All years", "Since 2022"],
-    f.drawdowns.map((d, i) => [percent(d.depth), percent(d.chance, 1), percent(g.drawdowns[i].chance, 1)]));
-  fillTable($("stress"), ["Crash", "Nightdesk", "Bitcoin", "S&P 500"], b.stress.map((s) => [
-    `${s.name}, ${date(s.from, { month: "short", year: "numeric" })}`,
-    signed(s.desk, 0), signed(s.bitcoin, 0), signed(s.stocks, 0),
-  ]));
-
-  const { luck } = b;
-  $("luck-story").textContent =
-    `${luck.versions} versions were tried, and the best of many always looks good. After correcting for that, the chance ` +
-    `that the edge is more than luck is ${percent(luck.deflatedSharpe)} over the full history, and 95% is the usual bar. ` +
-    `On the years since 2022 alone it is only ${percent(luck.deflatedSince2022)}, so the edge may be fading.`;
-  fillTable($("trials"), ["Version", "Return a year", "Since 2022", "Sharpe ratio", "Deepest fall"],
-    trials.map((t) => [t.name, percent(t.annual), percent(t.since2022), t.sharpe.toFixed(2), percent(t.drawdown)]));
-}
-
-/** Why an idea was dropped, by the first pass mark it missed. */
-const MISSED = [
-  "Lost money", "Too risky for its return", "Dies at double costs", "Too fragile", "No gain for the desk",
-  "Real spreads ate the profit", "Failed with the real funds",
-];
-
-function showControls(controls) {
-  const inText = (name) => /\d/.test(name) ? `the ${name}` : /^(China|US)/.test(name) ? name : name.toLowerCase();
-  const won = controls.filter((c) => c.paid > 0).map((c) => inText(c.market));
-  $("control-story").textContent =
-    `If that is the reason, the rules should fail on markets without such big funds. They do. Of ${
-      controls.length} markets, only ${new Intl.ListFormat("en-GB").format(won)} made money after costs.`;
-  pairedBars($("controls"), {
-    series: [{ name: "After costs", colour: DESK }],
-    groups: controls.toSorted((a, b) => b.paid - a.paid).map((c) => ({ name: c.market, values: [c.paid] })),
-    format: (v) => signed(v),
-  });
-}
-
-function showIdeas(studies) {
-  const ideas = studies.flatMap((s) => s.ideas);
-  const kept = ideas.filter((i) => i.used).length;
-  $("ideas-title").textContent = `${new Set(ideas.map((i) => i.idea)).size} ideas tested to improve it, ${kept} kept`;
-  const change = (i, x) => (i.sharpe === null ? `${signed(x).replace("%", "")} points` : percent(x, 1));
-  fillTable($("ideas"), ["Idea", "A year to 2022", "A year since 2023", "Sharpe ratio", "Verdict"], ideas.map((i) => [
-    i.name, change(i, i.early), change(i, i.late), i.sharpe === null ? "" : i.sharpe.toFixed(2).replace("-", "−"),
-    i.used ? el("b", {}, "Joined the desk") : i.passed ? "Works, but gains too little"
-      : i.sharpe === null ? "Worse than before" : MISSED[i.marks.indexOf(false)],
-  ]).concat([["Let an AI trade the news", "", "", "", "Can’t be tested on the past, only live"]]));
-  const [before, after] = [studies[0].desk.before, studies.at(-1).desk.after];
-  $("ideas-result").textContent =
-    `With the winners on board and about the same risk, the desk made ${percent(after.early)} a year to 2022 instead of ${
-      percent(before.early)}, and ${percent(after.late)} a year since 2023 instead of ${percent(before.late)}.`;
 }
 
 /** Every version of the rules, with what it promised on past prices and what it did live. */
@@ -181,12 +75,10 @@ function showVersions(versions, live) {
       el("div", {}, el("h3", {}, v.name), el("p", {}, `${v.change} ${v.why}`),
         el("p", { class: "note" }, `Sharpe ratio ${v.sharpe.toFixed(2)}, deepest fall ${percent(-v.fall)}. `,
           el("a", { href: `https://github.com/derickvanzutphen/AI-trading/commit/${v.commit}` }, "See the code"))),
-      el("div", {}, share(v.annual, widest, DESK, 0), share(v.since2022, widest, "var(--quiet)", 0)),
+      el("div", {}, share(v.annual, widest, DESK, 0), share(v.since2022, widest, QUIET, 0)),
       from ? el("p", {}, el("b", {}, signed(until.equity / from.equity - 1)), ` live, in ${time}`) : "");
   }));
 }
-
-// The live desk
 
 function meter(name, value, limit, text) {
   const share = Math.min(1, Math.max(0, value / limit));
@@ -245,7 +137,7 @@ function showRace(state) {
     lines: [
       { name: "Nightdesk", colour: DESK, main: true, values: days.map((d) => d.equity / start.equity - 1) },
       { name: "Bitcoin", colour: MARKET, values: growth(days, (d) => d.benchmarks?.BTC) },
-      { name: "S&P 500", colour: "var(--quiet)", values: growth(days, (d) => d.benchmarks?.SPY) },
+      { name: "S&P 500", colour: QUIET, values: growth(days, (d) => d.benchmarks?.SPY) },
       { name: "Quant funds", colour: "var(--ink)", dashed: true,
         values: growth(days, (d) => d.benchmarks?.DBMF === undefined ? 0 : (d.benchmarks.DBMF + d.benchmarks.KMLM) / 2) },
     ],
@@ -255,10 +147,6 @@ function showRace(state) {
 }
 
 const what = (name, symbol) => el("div", { class: "what" }, el("b", {}, name), el("span", {}, ticker(symbol)));
-/** A share of the account with a bar. A bet on a fall has an outlined bar. */
-const share = (weight, widest, colour, digits = 1) => el("div", { class: "share" }, el("b", {}, percent(Math.abs(weight), digits)),
-  el("i", { style: `width:${(100 * Math.abs(weight)) / widest}%;${weight < 0 ? `border:2px solid ${colour}` : `background:${colour}`}` }));
-
 function showHoldings({ holdings, crypto, day, night }) {
   const cash = Math.max(0, 1 - holdings.reduce((sum, h) => sum + h.weight, 0));
   const invested = Math.round(100 * (1 - cash));
@@ -269,7 +157,7 @@ function showHoldings({ holdings, crypto, day, night }) {
     ...holdings.map((h) => [
       what(nameOf(h.symbol), h.symbol), share(h.weight, widest, DESK), signed(h.gain), clock(h.since, { day: "numeric", month: "short" }),
     ]),
-    [el("b", {}, "Cash"), share(cash, widest, "var(--quiet)"), "", ""],
+    [el("b", {}, "Cash"), share(cash, widest, QUIET), "", ""],
   ]);
 
   const block = (title, rows, note) => el("div", {}, el("h3", {}, title),
@@ -285,11 +173,11 @@ function showHoldings({ holdings, crypto, day, night }) {
     return !side ? "No position" : held ? `Betting on a ${move}` : `Sees a ${move}, but no money is free`;
   };
   $("why").replaceChildren(
-    block("Crypto trends", (crypto?.coins ?? []).map((c) => [nameOf(c.pair), squares(c)]),
+    block("Trends it is riding", (crypto?.coins ?? []).map((c) => [nameOf(c.pair), squares(c)]),
       "Each square is one trend, from the last 5 days up to the last 360. A filled square is a trend the bot is riding. More filled squares mean a bigger position."),
-    block("Day trades", day.map((m) => [nameOf(m.signal), trade(m)]),
+    block("Nasdaq-100 day trades", day.map((m) => [nameOf(m.signal), trade(m)]),
     "Checked every half hour while the US market is open. It bets on a move that is too big for the time of day, and always sells before the close."),
-    block("Nights", [[nameOf(night.signal), night.held ? "Owns it until the morning"
+    block("Nasdaq-100 nights", [[nameOf(night.signal), night.held ? "Owns it until the morning"
       : night.on === false ? "Stays out, because the market is below its average" : "Waits for the evening"]],
     "Money that is idle just before the US close owns the Nasdaq-100 until just after the next open, as long as it is above its average of 200 days."),
   );
@@ -301,7 +189,7 @@ function showTrades({ trades, totals }) {
     (sales ? ` ${wins} of ${plural(sales, "sale")} made money.` : "") +
     (cost === null ? "" : ` A trade has cost ${percent(cost, 2)} on average, fee included.`);
   fillTable($("trades"), ["When", "What", "Share of the account", "Profit or loss", "Cost of the trade"],
-    trades.length ? trades.slice(0, 20).map((t) => [
+    trades.length ? trades.slice(0, 10).map((t) => [
       clock(t.at),
       `${t.side === "buy" ? "Bought" : "Sold"} ${nameOf(t.symbol)}${t.status === "filled" ? "" : ` (${t.status.replaceAll("_", " ")})`}`,
       percent(t.weight, 1), t.gain === null ? "" : signed(t.gain), t.cost === null ? "" : percent(t.cost, 2),
@@ -327,7 +215,7 @@ function showDuel(ai, rules) {
       lines: [
         { name: "The rules", colour: DESK, main: true, values: theirs },
         { name: "The AI", colour: AI, main: true, values: own },
-        { name: "S&P 500", colour: "var(--quiet)", values: growth(both, (d) => d.rules.benchmarks?.SPY) },
+        { name: "S&P 500", colour: QUIET, values: growth(both, (d) => d.rules.benchmarks?.SPY) },
       ],
       tick: (v) => signed(v), value: (v) => signed(v, 2),
       axis: (i) => date(both[i].day, { day: "numeric", month: "short" }), moment: (i) => date(both[i].day),
@@ -366,9 +254,8 @@ function showLive(state) {
   const { start, equity, risk, totals } = state;
   const gain = equity / start.equity - 1;
   $("live").hidden = $("holdings").hidden = $("holdings-link").hidden = $("log").hidden = $("pulse").hidden = false;
-  $("headline").textContent = Math.abs(gain) < 0.0005
-    ? `Open since ${date(start.day)}`
-    : `${gain > 0 ? "Up" : "Down"} ${percent(Math.abs(gain), 1)} since ${date(start.day)}`;
+  $("live-score").textContent = signed(gain);
+  $("live-note").textContent = `Since ${date(start.day)}, on a ${dollars(start.equity)} paper account. ${plural(totals.count, "trade")} so far.`;
   const quiet = Math.round((Date.now() - state.heartbeat) / 1000);
   $("pulse").classList.toggle("late", quiet > 300);
   $("pulse").textContent = quiet > 300
@@ -388,7 +275,6 @@ function showLive(state) {
   $("figures").replaceChildren(
     figure("Account value", dollars(equity), DESK), figure("Since the start", signed(gain)),
     figure("Today", signed(risk.dayReturn)), figure("Below its peak", percent(risk.drawdown, 1)),
-    figure("Trades so far", String(totals.count)),
   );
 
   showHoldings(state);
@@ -399,12 +285,6 @@ function showLive(state) {
     ? state.events.slice(0, 12).map((e) => el("li", { class: e.level }, el("time", {}, clock(e.at)), e.text))
     : [el("li", {}, "Nothing to report.")]));
 }
-
-const read = async (path) => {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
-  return response.json();
-};
 
 async function refresh() {
   try {
@@ -437,12 +317,10 @@ for (const id of ["all", "day"]) {
     showRace(latest);
   };
 }
-const [backtest, versions, ...studies] = await Promise.all(
-  ["backtest", "versions", "study", "study-2", "study-3"].map((name) => read(`data/${name}.json`)));
-showEvidence(backtest, backtest.trials);
+const [backtest, versions] = await Promise.all(["backtest", "versions"].map((name) => read(`data/${name}.json`)));
+showGrowth(backtest);
+showProof(backtest);
 showVersions(versions, null);
-showIdeas(studies);
-showControls(studies[0].controls);
 showLimits(backtest.limits);
 await refresh();
 setInterval(() => {

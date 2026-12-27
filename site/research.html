@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Nightdesk: research and risk</title>
+<meta name="description" content="A trading bot that runs day and night on real prices with fake money. High risk, hard limits, every loss public.">
+<meta property="og:title" content="Nightdesk">
+<meta property="og:description" content="A trading bot that runs day and night on real prices with fake money. High risk, hard limits, every loss public.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/libre-franklin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="research.js" type="module"></script>
+</head>
+<body>
+<header class="band mast">
+  <a href="./">Nightdesk</a>
+  <nav><a href="./">Live results</a><a href="research.html" aria-current="page">Research</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
+</header>
+<main>
+  <section class="band lead">
+    <h1>Research and risk</h1>
+    <p class="intro">Everything here comes from backtests on real past prices, after costs. It is not a live record. <a href="./">The front page</a> shows the live one.</p>
+  </section>
+
+  <section class="band tint">
+    <h2>Year by year</h2>
+    <div class="scroll"><table id="years"></table></div>
+  </section>
+
+  <section class="band">
+    <h2>Where the profit comes from</h2>
+    <p class="intro">Three sources of profit take turns with the same money. Coins get it first. What they leave idle day trades the Nasdaq-100, with up to a third more borrowed until the close, and then owns it until the next morning.</p>
+    <div class="scroll"><table id="pods"></table></div>
+    <figure>
+      <figcaption id="mix-title">How the money was split in the backtest, as an average for each month. The rest was cash.</figcaption>
+      <div id="mix" class="chart" role="img" aria-labelledby="mix-title"></div>
+    </figure>
+  </section>
+
+  <section class="band">
+    <h2 id="ideas-title">Ideas that were tested to improve it</h2>
+    <p class="intro">Every rule below was written down with its pass marks before it was tested. An idea had to make money after costs both before and after 2023, survive double costs and slightly different settings, and make the whole desk better.</p>
+    <div class="scroll"><table id="ideas"></table></div>
+    <p id="ideas-result" class="intro gap"></p>
+    <p class="note">The <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study.md">first</a>, <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-2.md">second</a> and <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-3.md">third study</a> have the plans, every number and the sources.</p>
+  </section>
+
+  <section class="band tint">
+    <h2>More risk stops paying</h2>
+    <div class="split">
+      <div>
+        <p id="risk-story"></p>
+        <p>Big positions lose more in each fall, and it takes a bigger gain to climb back. Past a point, the falls eat the extra profit. The desk runs at 100%.</p>
+      </div>
+      <figure>
+        <figcaption>Backtest by the yearly volatility each coin is sized for</figcaption>
+        <div id="dial" class="pairs"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>Where day trading works, and where it doesn’t</h2>
+    <div class="split">
+      <div>
+        <p id="cost-story"></p>
+        <p>So the desk trades coins rarely, when a trend starts or ends. It day trades the Nasdaq instead, through US funds that cost no commission.</p>
+      </div>
+      <figure>
+        <figcaption>Yearly return of four fast strategies on coins</figcaption>
+        <div id="costs" class="pairs"></div>
+      </figure>
+    </div>
+    <div class="split gap">
+      <div>
+        <p>Funds that move three times as much as the Nasdaq must buy after it rises and sell after it falls, late in the day. That pushes prices further the way they were already going, and the desk rides along.</p>
+        <p id="control-story"></p>
+      </div>
+      <figure>
+        <figcaption>Yearly return of the same day-trading rules on 12 markets, after costs</figcaption>
+        <div id="controls" class="pairs"></div>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band tint">
+    <h2>How bad it could get</h2>
+    <div class="split">
+      <div>
+        <p id="future-story"></p>
+        <table id="falls"></table>
+      </div>
+      <div>
+        <h3>In past crashes</h3>
+        <div class="scroll"><table id="stress"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>Skill or luck?</h2>
+    <div class="split">
+      <p id="luck-story"></p>
+      <p>That is why the live record matters more than the backtest, and why every change to the rules is <a href="./#versions">on a dated list</a>.</p>
+    </div>
+    <details><summary>All versions of the crypto rules</summary><div class="scroll"><table id="trials"></table></div></details>
+  </section>
+
+</main>
+<footer class="band foot">
+  <p>Paper trading only. No real money is involved, and nothing here is investment advice.</p>
+  <p>Live prices and paper trades come from Alpaca. Backtest prices come from Alpaca and from Binance’s public archive. None of them are republished here.</p>
+</footer>
+</body>
+</html>

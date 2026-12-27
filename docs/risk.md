@@ -1,6 +1,6 @@
 # Risk assessment
 
-Numbers are from the backtest of 23 December 2026, on real prices from January 2019 to November 2026. The dashboard shows the latest ones.
+Numbers are from the backtest of 27 December 2026, on real prices from January 2019 to November 2026. The dashboard shows the latest ones.
 
 ## How much risk is accepted
 

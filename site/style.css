@@ -6,19 +6,19 @@
 }
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#ffe3dc, #1c1512);
-  --tint: light-dark(#fbd3ca, #291e1a);
-  --ink: light-dark(#1a1817, #f6e9e4);
-  --soft: light-dark(#5f4f4a, #bfaaa3);
-  --line: light-dark(#dfb5ab, #4a3832);
-  --desk: light-dark(#00769a, #1f97a8);
-  --market: light-dark(#990f3d, #e8557f);
-  --quiet: light-dark(#7a5c50, #a8887c);
-  --ai: light-dark(#6a3fc0, #9673ee);
+  --ground: light-dark(#ffffff, #101317);
+  --tint: light-dark(#f3f5f8, #181c22);
+  --ink: light-dark(#12161c, #eef1f5);
+  --soft: light-dark(#535d6b, #a3adba);
+  --line: light-dark(#dce1e8, #2d343d);
+  --desk: light-dark(#0e6fbe, #3a93dd);
+  --market: light-dark(#c0463a, #e0685a);
+  --quiet: light-dark(#7d8794, #8b95a3);
+  --ai: light-dark(#b07100, #c48a12);
   /* Parts of the desk, in the order in which they get money. */
   --part-1: var(--desk);
-  --part-2: light-dark(#4d9db6, #16717e);
-  --part-3: light-dark(#92c3d1, #0f4e57);
+  --part-2: light-dark(#5aa0d8, #24699f);
+  --part-3: light-dark(#a9cdea, #17466b);
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; min-width: 0; margin: 0; }
@@ -34,15 +34,25 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
 .mast nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
 .mast nav a { padding-block: 8px; }
 
-h1 { font-size: clamp(34px, 5.2vw, 60px); line-height: 1.04; font-weight: 800; letter-spacing: -0.025em; max-width: 18ch; text-wrap: balance; }
+h1 { font-size: clamp(34px, 5.2vw, 60px); line-height: 1.04; font-weight: 800; letter-spacing: -0.025em; max-width: 22ch; text-wrap: balance; }
 h2 { font-size: clamp(26px, 3vw, 36px); line-height: 1.12; font-weight: 800; letter-spacing: -0.015em; margin-bottom: 20px; max-width: 28ch; text-wrap: balance; }
+.scores { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 28px 48px; margin-top: 36px; }
+.scores > div { border-top: 3px solid var(--ink); padding-top: 14px; }
+.scores h2 { font-size: 15px; font-weight: 600; letter-spacing: 0; margin-bottom: 4px; }
+.score { font-size: clamp(40px, 6vw, 68px); font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.scores .note { margin-top: 8px; max-width: 48ch; }
+.scores .pulse { margin-top: 10px; }
+.button { display: inline-block; padding: 12px 20px; background: var(--ink); color: var(--ground); font-weight: 700; text-decoration: none; }
+.compare td:first-child { font-weight: 600; }
+.compare td:nth-child(2), .compare th:nth-child(2) { font-weight: 800; color: var(--ink); }
+.intro + details, .scroll + details { margin-top: 24px; }
 h3 { font-size: 18px; line-height: 1.3; margin-bottom: 8px; }
 .gap { margin-top: 36px; }
 .intro { max-width: 64ch; margin-top: 16px; }
 h2 + .intro { margin-top: 0; }
 .intro + .scroll { margin-top: 20px; }
 .intro + .note { margin-top: 14px; }
-.notice { background: light-dark(#1a1817, #f6e9e4); color: light-dark(#ffe3dc, #1c1512); padding: 10px 14px; margin-bottom: 24px; font-size: 15px; font-weight: 600; }
+.notice { background: var(--ink); color: var(--ground); padding: 10px 14px; margin-bottom: 24px; font-size: 15px; font-weight: 600; }
 .pulse { margin-top: 18px; font-size: 15px; font-weight: 600; }
 .pulse::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--desk); margin-right: 9px; }
 .pulse.late::before { background: var(--market); }
@@ -56,6 +66,7 @@ figcaption { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
 .switch button:disabled { opacity: 0.45; cursor: default; }
 
 .chart { position: relative; height: clamp(320px, 40vw, 480px); touch-action: pan-y; }
+.chart.short { height: 260px; }
 .chart svg { display: block; }
 .chart text { font-size: 14px; fill: var(--soft); }
 .chart text.name { font-weight: 700; fill: var(--ink); }

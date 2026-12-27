@@ -1,16 +1,42 @@
 # Nightdesk
 
-A trading bot that runs day and night on real prices with fake money. It takes big risks on purpose, inside hard limits, and publishes every loss.
+[![Test](https://github.com/derickvanzutphen/AI-trading/actions/workflows/test.yml/badge.svg)](https://github.com/derickvanzutphen/AI-trading/actions/workflows/test.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
+**An autonomous trading desk that runs day and night on real prices with fake money.** It takes big risks on purpose, inside hard limits, and publishes every trade and every loss.
+
+### [Open the live dashboard →](https://nightdesk.derickdvz2.workers.dev)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/growth-dark.png">
-  <img src="docs/growth.png" alt="Backtest growth of one dollar since 2019 on a log scale. Nightdesk ends far above Bitcoin and the S&P 500, with much smaller falls than Bitcoin.">
+  <img src="docs/growth.png" alt="Backtest growth of one dollar since 2019 on a log scale, for Nightdesk, holding the same coins and the S&P 500.">
 </picture>
 
 > [!IMPORTANT]
-> This is a backtest, not a live record. It made 80% a year since 2019 but only 34% a year since 2022. It lost 11% in 2022 and made nothing in 2026. Read [the risk assessment](docs/risk.md) before you believe the big number.
+> The chart and the table below are a **backtest**, not money that was made. The live record started on 22 December 2026 and is still far too short to prove anything. It is on the dashboard.
 
-**See it live:** [nightdesk.derickdvz2.workers.dev](https://nightdesk.derickdvz2.workers.dev) shows what it holds, every trade it made and what each one cost. It also shows every version of the rules, with the reason for each change and what happened since. Next to it, an AI trader with an account of its own tries to beat it.
+## Results
+
+| Backtest, 2019 to November 2026 | Return a year | Since 2022 | Deepest fall | Sharpe ratio |
+| --- | --- | --- | --- | --- |
+| **Nightdesk, the whole desk** | 80% | 34% | 35% | 1.70 |
+| Its coin rules alone | 52% | 15% | 38% | 1.37 |
+| Holding the same three coins | 44% | −7% | 88% | 0.87 |
+| Holding Bitcoin | 42% | 5% | 77% | 0.88 |
+| Holding the S&P 500 | 16% | 11% | 34% | 0.89 |
+
+After costs: coins pay Alpaca's 0.25% fee plus half the bid-ask spread, and funds pay the spread that was really quoted. Most of the profit came from 2020 and 2021, and the edge has been smaller since 2022 (34% a year against 80%). Read [the risk assessment](docs/risk.md) before you believe the big number.
+
+**It trades, it doesn't just hold.** In the backtest the coin rules left a coin completely about 49 times a year. Half of those trips ended within 2 days, and it owned no coins at all 13% of the time. Holding the same coins means a third in each, bought once.
+
+## What is in here
+
+- **One set of rules for past and present.** The backtest and the live desk read the same settings and share the same order planning and risk code.
+- **A risk manager that can only make things smaller.** It checks every minute, with a daily loss limit, a hard stop and position limits.
+- **Honest testing.** Ideas are written down with pass marks before they are tested: 23 so far, 3 kept. All 131 versions tried are counted against the result.
+- **Built to fail safely.** Orders carry fixed ids so they can't be sent twice, stale prices are never traded on, and it can only reach Alpaca's paper-trading address.
+- **Runs for free.** A Cloudflare Worker, a few kilobytes of state and a website in plain HTML, CSS and JavaScript.
+- **An AI challenger.** A language model can be given a second paper account, with news, charts and short selling, behind the same kind of limits.
 
 ## How it works
 
@@ -41,26 +67,11 @@ The crypto rules follow Zarattini, Pagani and Barbon, *Catching Crypto Trends* (
 
 ## Rules against AI
 
-Would an AI do better than fixed rules? The past can't tell, because a language model has read about it. So the two race each other live, each with a fake account of its own.
+Would an AI do better than fixed rules? The past can't tell, because a language model has read about it. So the AI trader in [`src/ai`](src/ai) is built to race the rules live, with a fake account of its own. The dashboard shows the race once it is switched on.
 
-The AI gets what a human trader has: live prices, charts, headlines, any large US stock, fund or coin, and the choice to bet on a fall. It decides by itself what to do and when to look again, and explains every trade on the website. Plain code stands between it and the broker. It checks every order against the limits, watches the stops every minute while the model sleeps, and keeps the model within a budget of about a dollar a month.
-
-Don't expect the AI to win. In [the best-known live contest](https://www.traderank.ai/alpha-arena-leaderboard) with real money, four of six models lost more than 40% in 17 days.
+The AI gets what a human trader has: live prices, charts, headlines, any large US stock, fund or coin, and the choice to bet on a fall. It decides by itself what to do and when to look again. Plain code stands between it and the broker. It checks every order against the limits, watches the stops every minute while the model sleeps, and keeps the model within a budget of about a dollar a month.
 
 ## What the tests showed
-
-Prices are real, from January 2019 to November 2026: hourly for coins, and by the minute for US funds. Coins pay Alpaca's 0.25% fee plus half the bid-ask spread. Funds pay the spread that was really quoted.
-
-| | Return a year | Since 2022 | Deepest fall | Sharpe ratio |
-| --- | --- | --- | --- | --- |
-| **Nightdesk as configured** | 80% | 34% | 35% | 1.70 |
-| Crypto trends alone, in the same account | 52% | 15% | 38% | 1.37 |
-| Hold Bitcoin | 42% | 5% | 77% | 0.88 |
-| Hold the S&P 500 | 16% | 11% | 34% | 0.89 |
-| Crypto trends on the three most traded coins of each month | 45% | 12% | 40% | 1.13 |
-| Crypto trends at four times the position size | 58% | −2% | 66% | 1.12 |
-| Machine learning on its own, since 2020 | 14% | −4% | 84% | 0.55 |
-| Day trading Bitcoin and Ether themselves | −78% | −81% | 100% | −4.98 |
 
 - **More sources of profit helped more than any tuning.** Twenty-three ideas were written down with pass marks and then tested, and three passed. Day trading the Nasdaq-100 hardly moves with crypto, so it raised the return since 2022 from 15% to 26% a year at the same risk. Owning the Nasdaq at night with idle money raised it to 34%. That idea had missed a mark in an earlier study, so its evidence is weaker. Letting day trades borrow for a few hours added a little.
 - **News, short selling and machine learning lost money.** Following the news of the 500 most traded US companies lost 3% a year, and so did a model that owned the best 50 and bet against the worst 50. What they earned before costs was already negative.
@@ -70,7 +81,7 @@ Prices are real, from January 2019 to November 2026: hourly for coins, and by th
 - **Day trading coins fails on fees alone.** The same strategy goes from +31% a year to −78% once each trade costs 0.27%.
 - **Machine learning didn't earn its place.** Boosted trees retrained every six months had a small amount of real skill, and trading on it cost more than it made.
 
-The [first](docs/study.md), [second](docs/study-2.md) and [third study](docs/study-3.md) have the plans, the pass marks and every result, good and bad. All 131 versions that were tried count in the luck test.
+The [first](docs/study.md), [second](docs/study-2.md) and [third study](docs/study-3.md) have the plans, the pass marks and every result, good and bad.
 
 ## Run it
 

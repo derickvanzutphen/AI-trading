@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Nightdesk</title>
+<title>Nightdesk: a paper-trading bot</title>
 <meta name="description" content="A trading bot that runs day and night on real prices with fake money. High risk, hard limits, every loss public.">
 <meta property="og:title" content="Nightdesk">
 <meta property="og:description" content="A trading bot that runs day and night on real prices with fake money. High risk, hard limits, every loss public.">
@@ -15,14 +15,27 @@
 <body>
 <header class="band mast">
   <a href="./">Nightdesk</a>
-  <nav><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#ai" id="ai-link" hidden>Rules against AI</a><a href="#limits">Risk limits</a><a href="#evidence">Evidence</a><a href="#versions">Changes</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
+  <nav><a href="#results">Results</a><a href="#holdings" id="holdings-link" hidden>Holdings</a><a href="#ai" id="ai-link" hidden>Rules against AI</a><a href="#versions">Changes</a><a href="research.html">Research</a><a href="https://github.com/derickvanzutphen/AI-trading">Source code</a></nav>
 </header>
 <main>
   <section class="band lead">
     <p id="notice" class="notice" hidden></p>
-    <h1 id="headline">A trading desk that never sleeps</h1>
-    <p class="intro">This bot trades fake money on real, live prices, every hour of every day. It takes big risks on purpose, inside limits it can’t break. Every loss stays on this page.</p>
-    <p id="pulse" class="pulse" hidden></p>
+    <h1>A trading bot that runs day and night, with every trade on show</h1>
+    <p class="intro">Nightdesk trades Bitcoin, Ether and Solana by fixed rules, with fake money on real prices. It takes big risks on purpose, inside limits it can’t break.</p>
+    <div class="scores">
+      <div>
+        <h2>Live, with fake money</h2>
+        <p id="live-score" class="score">Loading</p>
+        <p id="live-note" class="note"></p>
+        <p id="pulse" class="pulse" hidden></p>
+      </div>
+      <div>
+        <h2>Backtest, on past prices</h2>
+        <p id="score" class="score">Loading</p>
+        <p id="score-note" class="note"></p>
+        <p class="note">A backtest shows what the rules would have done. It is not money that was made.</p>
+      </div>
+    </div>
     <div id="live" hidden>
       <div class="switch" role="group" aria-label="Period">
         <button type="button" id="all" aria-pressed="true">Since the start</button><button type="button" id="day" aria-pressed="false">Last 24 hours</button>
@@ -35,11 +48,37 @@
     </div>
   </section>
 
+  <section class="band tint" id="results">
+    <h2>What the rules would have made</h2>
+    <figure>
+      <figcaption id="growth-title">Growth of $1 in the backtest, after costs. Each step up the side is a multiple, not an amount.</figcaption>
+      <div id="growth" class="chart" role="img" aria-labelledby="growth-title"></div>
+    </figure>
+    <p id="doubt" class="intro"></p>
+  </section>
+
+  <section class="band" id="proof">
+    <h2 id="proof-title">The coin rules against just holding</h2>
+    <p id="proof-story" class="intro"></p>
+    <div class="scroll"><table id="compare" class="compare"></table></div>
+    <p class="note">Holding means a third of the money in each coin, bought once. Solana’s third waits in cash until it was listed in 2020.</p>
+    <figure>
+      <figcaption id="invested-title">Share of the account held in coins in the backtest, as an average for each month</figcaption>
+      <div id="invested" class="chart short" role="img" aria-labelledby="invested-title"></div>
+    </figure>
+  </section>
+
   <section class="band tint" id="holdings" hidden>
     <h2 id="holdings-title">What it holds now</h2>
-    <p class="intro">It trades Bitcoin, Ether, Solana and two funds that make three times the Nasdaq-100’s daily move, one up and one down. Choosing from thousands of single stocks did <a href="#ideas-title">worse in the tests</a>.</p>
     <div class="scroll"><table id="held" class="held"></table></div>
     <div id="why" class="why"></div>
+  </section>
+
+  <section class="band" id="log" hidden>
+    <h2>Latest trades</h2>
+    <p id="trade-story" class="intro"></p>
+    <div class="scroll"><table id="trades"></table></div>
+    <details><summary>What the risk manager and the machinery reported</summary><ul id="events" class="events"></ul></details>
   </section>
 
   <section class="band" id="ai" hidden>
@@ -55,35 +94,6 @@
     <p id="ai-note" class="note"></p>
   </section>
 
-  <section class="band" id="limits">
-    <h2>The limits it can’t break</h2>
-    <p class="intro">The risk manager sits between the strategies and the broker. It checks the account every minute and can only make positions smaller.</p>
-    <div id="meters" class="meters"></div>
-  </section>
-
-  <section class="band tint" id="evidence">
-    <h2 id="evidence-title">What history says</h2>
-    <div class="split">
-      <p id="story"></p>
-      <p id="doubt"></p>
-    </div>
-    <figure>
-      <figcaption id="growth-title">Growth of $1 in the backtest, after costs. Each step up the side is a multiple, not an amount.</figcaption>
-      <div id="growth" class="chart" role="img" aria-labelledby="growth-title"></div>
-    </figure>
-    <div class="scroll"><table id="years"></table></div>
-  </section>
-
-  <section class="band">
-    <h2>Where the profit comes from</h2>
-    <p class="intro">Three sources of profit take turns with the same money. Coins get it first. What they leave idle day trades the Nasdaq-100, with up to a third more borrowed until the close, and then owns it until the next morning.</p>
-    <div class="scroll"><table id="pods"></table></div>
-    <figure>
-      <figcaption id="mix-title">How the money was split in the backtest, as an average for each month. The rest was cash.</figcaption>
-      <div id="mix" class="chart" role="img" aria-labelledby="mix-title"></div>
-    </figure>
-  </section>
-
   <section class="band tint" id="versions">
     <h2 id="versions-title">How the strategy changed</h2>
     <p class="intro">The rules only change when an idea passes marks that were written down before its test. Every version stays on this list, with what it promised on past prices and what it did live.</p>
@@ -91,81 +101,16 @@
     <ol id="versions-list" class="versions"></ol>
   </section>
 
-  <section class="band">
-    <h2 id="ideas-title">Ideas that were tested to improve it</h2>
-    <p class="intro">Every rule below was written down with its pass marks before it was tested. An idea had to make money after costs both before and after 2023, survive double costs and slightly different settings, and make the whole desk better.</p>
-    <div class="scroll"><table id="ideas"></table></div>
-    <p id="ideas-result" class="intro gap"></p>
-    <p class="note">The <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study.md">first</a>, <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-2.md">second</a> and <a href="https://github.com/derickvanzutphen/AI-trading/blob/main/docs/study-3.md">third study</a> have the plans, every number and the sources.</p>
+  <section class="band" id="limits">
+    <h2>The limits it can’t break</h2>
+    <p class="intro">The risk manager sits between the rules and the broker. It checks the account every minute and can only make positions smaller.</p>
+    <div id="meters" class="meters"></div>
   </section>
 
   <section class="band tint">
-    <h2>More risk stops paying</h2>
-    <div class="split">
-      <div>
-        <p id="risk-story"></p>
-        <p>Big positions lose more in each fall, and it takes a bigger gain to climb back. Past a point, the falls eat the extra profit. The desk runs at 100%.</p>
-      </div>
-      <figure>
-        <figcaption>Backtest by the yearly volatility each coin is sized for</figcaption>
-        <div id="dial" class="pairs"></div>
-      </figure>
-    </div>
-  </section>
-
-  <section class="band">
-    <h2>Where day trading works, and where it doesn’t</h2>
-    <div class="split">
-      <div>
-        <p id="cost-story"></p>
-        <p>So the desk trades coins rarely, when a trend starts or ends. It day trades the Nasdaq instead, through US funds that cost no commission.</p>
-      </div>
-      <figure>
-        <figcaption>Yearly return of four fast strategies on coins</figcaption>
-        <div id="costs" class="pairs"></div>
-      </figure>
-    </div>
-    <div class="split gap">
-      <div>
-        <p>Funds that move three times as much as the Nasdaq must buy after it rises and sell after it falls, late in the day. That pushes prices further the way they were already going, and the desk rides along.</p>
-        <p id="control-story"></p>
-      </div>
-      <figure>
-        <figcaption>Yearly return of the same day-trading rules on 12 markets, after costs</figcaption>
-        <div id="controls" class="pairs"></div>
-      </figure>
-    </div>
-  </section>
-
-  <section class="band tint">
-    <h2>How bad it could get</h2>
-    <div class="split">
-      <div>
-        <p id="future-story"></p>
-        <table id="falls"></table>
-      </div>
-      <div>
-        <h3>In past crashes</h3>
-        <div class="scroll"><table id="stress"></table></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="band">
-    <h2>Skill or luck?</h2>
-    <div class="split">
-      <p id="luck-story"></p>
-      <p>That is why the live record matters more than the backtest, and why every change to the rules is <a href="#versions">on a dated list</a>.</p>
-    </div>
-    <details><summary>All versions of the crypto rules</summary><div class="scroll"><table id="trials"></table></div></details>
-  </section>
-
-  <section class="band tint" id="log" hidden>
-    <h2>Latest trades</h2>
-    <p id="trade-story" class="intro"></p>
-    <div class="scroll"><table id="trades"></table></div>
-    <h3 class="gap">What the risk manager and the machinery reported</h3>
-    <ul id="events" class="events"></ul>
+    <h2>The research behind it</h2>
+    <p class="intro">Where the profit comes from, every idea that was tested and rejected, how bad a year could get, and how much of the result may be luck.</p>
+    <p class="gap"><a class="button" href="research.html">Read the research and risk report</a></p>
   </section>
 </main>
 <footer class="band foot">
